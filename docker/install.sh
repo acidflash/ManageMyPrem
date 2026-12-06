@@ -10,7 +10,10 @@
 #
 #   ./install.sh                         ask for what is missing
 #   ./install.sh --server-name mmp.lab.example [--trust-root ed25519:… | --no-signer] [--extra-names "a b"]
-#                [--bind ADDR] [--admin-bind ADDR] [--admin-port PORT] [--yes]
+#                [--bind ADDR] [--admin-external | --admin-bind ADDR] [--admin-port PORT] [--yes]
+#
+# The admin GUI is on 127.0.0.1 only unless --admin-external (all addresses) or --admin-bind ADDR; browsers reach it
+# by the server name (WebAuthn takes no IP address), so that name must resolve to this host from where they are.
 #
 # Run it again to update after git pull: it keeps .env, docker/signer/ and the volumes. --reconfigure asks for the
 # names again. The MariaDB root password is never changed: the database volume keeps the old one.
@@ -23,7 +26,7 @@ VERSION_DEFAULT=0.15.0-alpha.1
 
 die() { echo "install: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
-usage() { sed -n '5,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '5,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 server_name="" extra_names="" extra_set=0 trust_root="" bind="" admin_bind="" admin_port="" yes=0 reconf=0 nosigner=0 newkey=0
 SIGNER=signer
@@ -34,6 +37,7 @@ while [ $# -gt 0 ]; do
 		--trust-root) trust_root=${2:?}; shift ;;
 		--bind) bind=${2:?}; shift ;;
 		--admin-bind) admin_bind=${2:?}; shift ;;
+		--admin-external) admin_bind=0.0.0.0 ;;
 		--admin-port) admin_port=${2:?}; shift ;;
 		--yes | -y) yes=1 ;;
 		--reconfigure) reconf=1 ;;
@@ -118,6 +122,12 @@ if ! valid_roots "$trust_root"; then
 fi
 valid_roots "$trust_root" || die "bad trust root key ID(s): '$trust_root' (ed25519:<32 hex>, comma-separated)"
 
+if { [ -z "$admin_bind" ] || [ $reconf -eq 1 ]; } && [ $yes -eq 0 ]; then
+	cur=n ext=""
+	[ -n "$admin_bind" ] && [ "$admin_bind" != 127.0.0.1 ] && cur=y
+	ask ext "Reach the admin GUI from other machines (https://$server_name:${admin_port:-9443})? y/n" "$cur"
+	case "$ext" in [yY]*) [ "$cur" = y ] || admin_bind=0.0.0.0 ;; *) admin_bind=127.0.0.1 ;; esac
+fi
 bind=${bind:-0.0.0.0}
 admin_bind=${admin_bind:-127.0.0.1}
 admin_port=${admin_port:-9443}
@@ -157,7 +167,8 @@ if [ $yes -eq 0 ]; then
 	else
 		echo "  trust root    $trust_root"
 	fi
-	echo "  client ports  $bind:8444-8446    admin GUI  https://$admin_bind:$admin_port"
+	echo "  client ports  $bind:8444-8446"
+	echo "  admin GUI     $admin_bind:$admin_port$( [ "$admin_bind" = 127.0.0.1 ] && echo " (this host only)" || echo " (from other machines: https://$server_name:$admin_port)")"
 	printf 'Build and start the stack? [Y/n] ' > /dev/tty
 	read -r ans < /dev/tty || ans=""
 	case "$ans" in [nN]*) echo "nothing changed"; exit 0 ;; esac
@@ -241,7 +252,16 @@ cat <<EOF
 
 ManageMyPrem is running.
   Installation ID  $id
-  Admin GUI        https://$admin_bind:$admin_port   (127.0.0.1: only from this host)
+$(if [ "$admin_bind" = 127.0.0.1 ]; then
+	echo "  Admin GUI        https://127.0.0.1:$admin_port (this host only; ./install.sh --admin-external opens it)"
+else cat <<EOT
+  Admin GUI        https://$server_name:$admin_port   (published on $admin_bind)
+                   Browse to that name, not an IP: it must resolve to this host (DNS, or the hosts file of the
+                   admin's machine). The certificate is from the server's own CA: import docker/signer/tls-ca.crt
+                   (or docker compose cp mmp-serve:/etc/mmp/pki/tls-ca.crt .) in the browser.
+                   Docker's published ports bypass ufw: limit who reaches port $admin_port in the network.
+EOT
+fi)
   Status           docker compose ps
 
 $(if [ $signer -eq 1 ]; then cat <<EOT
