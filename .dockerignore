@@ -1,0 +1,10 @@
+# Only the Go modules the server image builds from go into the build context.
+*
+!mmp-common/
+!mmp-server/
+!docker/server/
+!LICENSE
+!TRADEMARKS.md
+**/*_test.go
+**/testdata/
+/mmp-server/mmp-*

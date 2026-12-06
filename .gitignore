@@ -19,3 +19,5 @@ Thumbs.db
 # File-sync conflict copies: "name (conflicted copy 2026-11-20 101500).ext" and "name_conflict-20261120-101500.ext".
 * (conflicted copy *
 *_conflict-[0-9]*-[0-9]*
+# Docker stack secrets
+/docker/.env

@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Repository: https://github.com/OldNGrumpy/ManageMyPrem
+#
+# ManageMyPrem server in containers: MariaDB, a one-shot init (keys, config, schema, grants), serve and worker.
+# Copy .env.example to .env, fill it in, then: docker compose up -d --build   (see docker/README.md)
+
+name: mmp
+
+x-server: &server
+  image: managemyprem/server:${MMP_VERSION:-dev}
+  restart: unless-stopped
+  init: true
+  # /etc/mmp is read-only here: only mmp-init writes keys, passwords and server.json (it runs SQL as root from them).
+  volumes:
+    - mmp-etc:/etc/mmp:ro
+    - mmp-data:/var/lib/mmp
+  # Not read by the server: a change to these recreates serve and worker, so they load the new server.json.
+  environment:
+    MMP_CONFIG_INPUTS: "${MMP_SERVER_NAME}|${MMP_EXTRA_NAMES:-}|${MMP_TRUST_ROOT_KEY_IDS}|${MMP_ADMIN_PORT:-9443}"
+  depends_on:
+    mmp-init:
+      condition: service_completed_successfully
+
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    # The root password reaches the containers as a secret file, not in their environment (docker inspect shows that).
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root
+    secrets: [mariadb_root]
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  mmp-init:
+    build:
+      context: ..
+      dockerfile: docker/server/Dockerfile
+      args:
+        VERSION: ${MMP_VERSION:-0.0.0-dev}
+    image: managemyprem/server:${MMP_VERSION:-dev}
+    command: ["init"]
+    restart: "no"
+    environment:
+      MMP_SERVER_NAME: ${MMP_SERVER_NAME:?set MMP_SERVER_NAME in .env}
+      MMP_EXTRA_NAMES: ${MMP_EXTRA_NAMES:-}
+      MMP_TRUST_ROOT_KEY_IDS: ${MMP_TRUST_ROOT_KEY_IDS:?set MMP_TRUST_ROOT_KEY_IDS in .env}
+      MMP_ADMIN_PORT: ${MMP_ADMIN_PORT:-9443}
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root
+    secrets: [mariadb_root]
+    volumes:
+      - mmp-etc:/etc/mmp
+      - mmp-data:/var/lib/mmp
+    depends_on:
+      db:
+        condition: service_healthy
+
+  mmp-serve:
+    <<: *server
+    command: ["serve"]
+    ports:
+      - "${MMP_BIND:-0.0.0.0}:8444:8444"                # enrollment
+      - "${MMP_BIND:-0.0.0.0}:8445:8445"                # agents
+      - "${MMP_BIND:-0.0.0.0}:8446:8446"                # packages for client.update
+      # Admin API and GUI: only on the host itself unless MMP_ADMIN_BIND opens it (published ports bypass ufw).
+      - "${MMP_ADMIN_BIND:-127.0.0.1}:${MMP_ADMIN_PORT:-9443}:9443"
+
+  mmp-worker:
+    <<: *server
+    command: ["worker"]
+
+secrets:
+  mariadb_root:
+    environment: MARIADB_ROOT_PASSWORD
+
+volumes:
+  db-data:
+  mmp-etc:
+  mmp-data:
