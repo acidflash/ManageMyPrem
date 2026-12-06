@@ -9,7 +9,19 @@ cd docker
 ./install.sh        # asks for the server name and the trust root key ID, writes .env, builds, starts and waits
 ```
 
-`./install.sh --server-name mmp.lab.example --trust-root ed25519:… --yes` does the same without questions. Run it again after `git pull` to update: it keeps `.env` and the volumes.
+`./install.sh --server-name mmp.lab.example --trust-root ed25519:… --yes` does the same without questions. Run it again after `git pull` to update: it keeps `.env`, `signer/` and the volumes.
+
+### The signer (lab setup)
+
+Without `--trust-root` (and without `--no-signer`), `install.sh` also does INSTALL.md 2.1 and 2.2 in `docker/signer/`: it builds `mmp-sign` (key files only), makes the trust root key file `root1.key` with a passphrase you type, and runs `mmp-sign init` for the installation (key store `file`, the lab fallback). It copies `job-entry.json`, `tls-ca.crt` and `device-ca.crt` there for the first POLICY. Run `mmp-sign` with `./mmp-sign.sh …`; paths are relative to `docker/signer/`:
+
+```sh
+./mmp-sign.sh key new --out cat1.key --label "catalog 1" --policy-entry cat1.entry.json
+./mmp-sign.sh review policy-1.draft.json
+./mmp-sign.sh sign --key file:root1.key policy-1.draft.json
+```
+
+The trust root key is then on the Docker host. INSTALL.md keeps it offline on a signer workstation: for real use, move `docker/signer/` there, or make the key there and give `install.sh --trust-root`.
 
 By hand:
 

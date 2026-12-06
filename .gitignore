@@ -21,3 +21,4 @@ Thumbs.db
 *_conflict-[0-9]*-[0-9]*
 # Docker stack secrets
 /docker/.env
+/docker/signer/

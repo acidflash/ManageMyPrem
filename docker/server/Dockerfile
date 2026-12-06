@@ -2,7 +2,7 @@
 # Repository: https://github.com/OldNGrumpy/ManageMyPrem
 #
 # The server image: mmp-server and mmp-admin, plus the MariaDB client and openssl the init step uses. Build from the repository
-# root (docker/compose.yaml does): docker build -f docker/server/Dockerfile --build-arg VERSION=0.15.0-alpha.1 .
+# root (docker/compose.yaml does; --target signer for mmp-sign): docker build -f docker/server/Dockerfile --build-arg VERSION=0.15.0-alpha.1 .
 
 FROM golang:1.26.11-bookworm AS build
 ARG VERSION=0.0.0-dev
@@ -13,7 +13,15 @@ RUN cd mmp-server && go mod download
 COPY mmp-common/ mmp-common/
 COPY mmp-server/ mmp-server/
 RUN cd mmp-server && CGO_ENABLED=0 go build -trimpath -buildvcs=false \
-      -ldflags "-buildid= -X mmp/common/version.Product=${VERSION}" -o /out/ ./cmd/mmp-server ./cmd/mmp-admin
+      -ldflags "-buildid= -X mmp/common/version.Product=${VERSION}" -o /out/ ./cmd/mmp-server ./cmd/mmp-admin ./cmd/mmp-sign
+
+# The signer (docker/mmp-sign.sh, install.sh): mmp-sign with key files only (no PC/SC). Not part of the server image.
+FROM debian:bookworm-slim AS signer
+COPY --from=build /out/mmp-sign /usr/local/bin/
+COPY LICENSE TRADEMARKS.md /usr/share/doc/mmp/
+ENV MMP_SIGN_HOME=/signer/home
+WORKDIR /signer
+ENTRYPOINT ["mmp-sign"]
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates mariadb-client openssl \

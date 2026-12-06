@@ -5,13 +5,15 @@
 # Installs or updates the ManageMyPrem server with Docker Compose (docker/README.md):
 # checks Docker, writes docker/.env (asks for what is missing, makes the MariaDB root password), builds and starts the
 # stack, waits for the init step and the server, and prints what comes next.
+# Without --trust-root it also sets up a signer in docker/signer/ (mmp-sign.sh): a passphrase-protected trust root key
+# file root1.key (INSTALL.md 2.1) and mmp-sign init for the installation (2.2). LAB SETUP: the key is then on this host.
 #
 #   ./install.sh                         ask for what is missing
-#   ./install.sh --server-name mmp.lab.example --trust-root ed25519:… [--extra-names "a b"] [--bind ADDR]
-#                [--admin-bind ADDR] [--admin-port PORT] [--yes]
+#   ./install.sh --server-name mmp.lab.example [--trust-root ed25519:… | --no-signer] [--extra-names "a b"]
+#                [--bind ADDR] [--admin-bind ADDR] [--admin-port PORT] [--yes]
 #
-# Run it again to update after git pull: it keeps .env and the volumes. --reconfigure asks for the names and the trust
-# root again. The MariaDB root password is never changed: the database volume keeps the old one.
+# Run it again to update after git pull: it keeps .env, docker/signer/ and the volumes. --reconfigure asks for the
+# names again. The MariaDB root password is never changed: the database volume keeps the old one.
 set -euf
 umask 077
 
@@ -21,9 +23,10 @@ VERSION_DEFAULT=0.15.0-alpha.1
 
 die() { echo "install: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
-usage() { sed -n '5,15p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '5,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-server_name="" extra_names="" extra_set=0 trust_root="" bind="" admin_bind="" admin_port="" yes=0 reconf=0
+server_name="" extra_names="" extra_set=0 trust_root="" bind="" admin_bind="" admin_port="" yes=0 reconf=0 nosigner=0 newkey=0
+SIGNER=signer
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--server-name) server_name=${2:?}; shift ;;
@@ -34,6 +37,7 @@ while [ $# -gt 0 ]; do
 		--admin-port) admin_port=${2:?}; shift ;;
 		--yes | -y) yes=1 ;;
 		--reconfigure) reconf=1 ;;
+		--no-signer) nosigner=1 ;;
 		-h | --help) usage 0 ;;
 		*) echo "install: unknown option $1" >&2; usage 2 ;;
 	esac
@@ -91,13 +95,26 @@ if [ -z "$server_name" ] || [ $reconf -eq 1 ]; then
 fi
 valid_names "$server_name $extra_names" && [ -n "$server_name" ] || die "bad server name: '$server_name $extra_names'"
 
-if ! valid_roots "$trust_root" || [ $reconf -eq 1 ]; then
-	if [ $yes -eq 0 ]; then
-		echo "The trust root key ID comes from mmp-sign on the signer workstation (INSTALL.md 2.1):"
-		echo "  mmp-sign key new --out root1.key --label \"root 1\" --policy-entry root1.entry.json"
-		echo "It looks like ed25519:0123456789abcdef0123456789abcdef. Several: comma-separated."
+# The trust root: given, in .env, the signer's from an earlier run, or a new key file made after the confirmation.
+entry_id() { sed -n 's/.*"key_id": *"\([^"]*\)".*/\1/p' "$1" | head -n 1; }
+if ! valid_roots "$trust_root" && [ -s $SIGNER/root1.entry.json ]; then
+	trust_root=$(entry_id $SIGNER/root1.entry.json)
+fi
+if ! valid_roots "$trust_root"; then
+	if [ $nosigner -eq 0 ] && [ -z "$trust_root" ]; then
+		newkey=1
+		trust_root=ed25519:00000000000000000000000000000000 # placeholder for the checks below; replaced after the confirmation
+		if [ $yes -eq 1 ] && [ -z "${MMP_SIGN_PASSPHRASE:-}" ] && ! [ -t 0 ]; then
+			die "a new trust root key needs its passphrase typed on a terminal: run interactively, or give --trust-root"
+		fi
+	else
+		if [ $yes -eq 0 ]; then
+			echo "The trust root key ID comes from mmp-sign on the signer workstation (INSTALL.md 2.1):"
+			echo "  mmp-sign key new --out root1.key --label \"root 1\" --policy-entry root1.entry.json"
+			echo "It looks like ed25519:0123456789abcdef0123456789abcdef. Several: comma-separated."
+		fi
+		ask trust_root "Trust root key ID(s)" "$trust_root"
 	fi
-	ask trust_root "Trust root key ID(s)" "$trust_root"
 fi
 valid_roots "$trust_root" || die "bad trust root key ID(s): '$trust_root' (ed25519:<32 hex>, comma-separated)"
 
@@ -135,11 +152,24 @@ fi
 if [ $yes -eq 0 ]; then
 	echo
 	echo "  server name   $server_name${extra_names:+ ($extra_names)}"
-	echo "  trust root    $trust_root"
+	if [ $newkey -eq 1 ]; then
+		echo "  trust root    a new key file docker/signer/root1.key (you choose its passphrase; LAB SETUP: kept on this host)"
+	else
+		echo "  trust root    $trust_root"
+	fi
 	echo "  client ports  $bind:8444-8446    admin GUI  https://$admin_bind:$admin_port"
 	printf 'Build and start the stack? [Y/n] ' > /dev/tty
 	read -r ans < /dev/tty || ans=""
 	case "$ans" in [nN]*) echo "nothing changed"; exit 0 ;; esac
+fi
+
+if [ $newkey -eq 1 ]; then
+	say "building mmp-sign and making the trust root key (choose a passphrase; it protects the key file)"
+	[ -e $SIGNER/root1.key ] && die "$SIGNER/root1.key exists but $SIGNER/root1.entry.json doesn't: restore it, or give --trust-root"
+	MMP_SIGNER_BUILD=1 ./mmp-sign.sh key new --out root1.key --label "root 1" --policy-entry root1.entry.json
+	trust_root=$(entry_id $SIGNER/root1.entry.json)
+	valid_roots "$trust_root" || die "no key ID in $SIGNER/root1.entry.json"
+	say "trust root key $trust_root"
 fi
 
 cat > $ENV.new <<EOF
@@ -189,6 +219,22 @@ done
 
 # --- Next steps -------------------------------------------------------------------------------------------------------
 id=$(docker compose exec -T mmp-serve cat /etc/mmp/installation-id)
+signer=0
+if [ -s $SIGNER/root1.entry.json ]; then
+	signer=1
+	if [ -s $SIGNER/home/config.json ] && ! grep -q "\"$id\"" $SIGNER/home/config.json; then
+		echo "install: WARNING: docker/signer/ is set up for another installation (a new server, after down -v?)." >&2
+		echo "  Sign nothing for this server until: ./mmp-sign.sh init --installation $id --keystore file --trust-root-key-id …" >&2
+	elif [ ! -s $SIGNER/home/config.json ]; then
+		set --
+		for k in $(echo "$trust_root" | tr ',' ' '); do set -- "$@" --trust-root-key-id "$k"; done
+		# keystore=file: no OS key store in a container (mmp-sign warns that this is the lab fallback).
+		MMP_SIGNER_BUILD=1 ./mmp-sign.sh init --installation "$id" --keystore file "$@"
+	fi
+	docker compose cp mmp-serve:/etc/mmp/job-entry.json $SIGNER/job-entry.json > /dev/null 2>&1
+	docker compose cp mmp-serve:/etc/mmp/pki/tls-ca.crt $SIGNER/tls-ca.crt > /dev/null 2>&1
+	docker compose cp mmp-serve:/etc/mmp/pki/device-ca.crt $SIGNER/device-ca.crt > /dev/null 2>&1
+fi
 echo
 docker compose logs --no-log-prefix mmp-init | grep -v '^mmp-entrypoint: init done' || true
 cat <<EOF
@@ -198,6 +244,19 @@ ManageMyPrem is running.
   Admin GUI        https://$admin_bind:$admin_port   (127.0.0.1: only from this host)
   Status           docker compose ps
 
+$(if [ $signer -eq 1 ]; then cat <<EOT
+Signer (LAB SETUP, docker/signer/; run it as ./mmp-sign.sh …, paths relative to docker/signer/):
+  trust root key   root1.key  ($(entry_id $SIGNER/root1.entry.json)), initialised for this installation
+  also there       root1.entry.json, job-entry.json, tls-ca.crt, device-ca.crt
+  For real use move docker/signer/ to an offline signer workstation: the trust root key should not stay on the server.
+
+Next (INSTALL.md 2.1 and 3):
+  1. The catalog signer key:  ./mmp-sign.sh key new --out cat1.key --label "catalog 1" --policy-entry cat1.entry.json
+  2. The first POLICY, BASELINE and CATALOG (INSTALL.md 3.1): export with
+       docker compose exec mmp-serve mmp-admin export …
+     sign with ./mmp-sign.sh review / sign --key file:root1.key, import with mmp-admin import.
+EOT
+else cat <<EOT
 Next (INSTALL.md sections 2-5):
   1. On the signer:  mmp-sign init --installation $id --trust-root-key-id $(echo "$trust_root" | cut -d, -f1)
   2. Copy the files for the trust objects from the server:
@@ -205,5 +264,7 @@ Next (INSTALL.md sections 2-5):
        docker compose cp mmp-serve:/etc/mmp/job-entry.json .
   3. Sign the first POLICY, BASELINE and CATALOG (INSTALL.md 3.1); run mmp-admin as:
        docker compose exec mmp-serve mmp-admin …
-  4. Back up docker/.env and the volumes mmp_mmp-etc, mmp_mmp-data and mmp_db-data together.
+EOT
+fi)
+  Back up docker/.env$( [ $signer -eq 1 ] && echo ", docker/signer/") and the volumes mmp_mmp-etc, mmp_mmp-data and mmp_db-data together.
 EOF
