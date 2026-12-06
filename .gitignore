@@ -22,3 +22,4 @@ Thumbs.db
 # Docker stack secrets
 /docker/.env
 /docker/signer/
+/docker/admin/

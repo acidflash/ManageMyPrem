@@ -10,7 +10,11 @@
 #
 #   ./install.sh                         ask for what is missing
 #   ./install.sh --server-name mmp.lab.example [--trust-root ed25519:… | --no-signer] [--extra-names "a b"]
-#                [--bind ADDR] [--admin-external | --admin-bind ADDR] [--admin-port PORT] [--yes]
+#                [--bind ADDR] [--admin-external | --admin-bind ADDR] [--admin-port PORT] [--admin-user NAME] [--yes]
+#
+# The first admin: asked for when the server has no users yet, or --admin-user NAME (also to get a new code for one).
+# It gets the admin role and a one-time registration code; docker/admin/ gets trust.json, tls-ca.crt and
+# mmp-approve.exe, with which the admin registers a security key and then signs in to the GUI.
 #
 # The admin GUI is on 127.0.0.1 only unless --admin-external (all addresses) or --admin-bind ADDR; browsers reach it
 # by the server name (WebAuthn takes no IP address), so that name must resolve to this host from where they are.
@@ -26,9 +30,9 @@ VERSION_DEFAULT=0.15.0-alpha.1
 
 die() { echo "install: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
-usage() { sed -n '5,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '5,24p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-server_name="" extra_names="" extra_set=0 trust_root="" bind="" admin_bind="" admin_port="" yes=0 reconf=0 nosigner=0 newkey=0
+server_name="" extra_names="" extra_set=0 trust_root="" bind="" admin_bind="" admin_port="" yes=0 reconf=0 nosigner=0 newkey=0 admin_user=""
 SIGNER=signer
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -38,6 +42,7 @@ while [ $# -gt 0 ]; do
 		--bind) bind=${2:?}; shift ;;
 		--admin-bind) admin_bind=${2:?}; shift ;;
 		--admin-external) admin_bind=0.0.0.0 ;;
+		--admin-user) admin_user=${2:?}; shift ;;
 		--admin-port) admin_port=${2:?}; shift ;;
 		--yes | -y) yes=1 ;;
 		--reconfigure) reconf=1 ;;
@@ -136,6 +141,7 @@ valid_addr "$bind" || die "bad --bind address: $bind"
 valid_addr "$admin_bind" || die "bad --admin-bind address: $admin_bind"
 case "$admin_port" in "" | *[!0-9]*) die "bad --admin-port: $admin_port" ;; esac
 case "$version" in "" | *[!A-Za-z0-9.-]*) die "bad MMP_VERSION in $ENV: $version" ;; esac
+case "$admin_user" in *[!A-Za-z0-9._@-]*) die "bad --admin-user: letters, digits and . _ @ -" ;; esac
 for v in "$server_name" "$extra_names" "$trust_root" "$bind" "$admin_bind" "$admin_port" "$version"; do
 	oneline "$v" || die "a value contains a line break or a tab"
 done
@@ -246,6 +252,34 @@ if [ -s $SIGNER/root1.entry.json ]; then
 	docker compose cp mmp-serve:/etc/mmp/pki/tls-ca.crt $SIGNER/tls-ca.crt > /dev/null 2>&1
 	docker compose cp mmp-serve:/etc/mmp/pki/device-ca.crt $SIGNER/device-ca.crt > /dev/null 2>&1
 fi
+# --- The first admin --------------------------------------------------------------------------------------------------
+admin() { docker compose exec -T mmp-serve mmp-admin "$@"; }
+users=$(admin user list | grep -cE '^[0-9a-f]{8}-[0-9a-f]{4}-' || true)
+if [ -z "$admin_user" ] && [ "$users" -eq 0 ] && [ $yes -eq 0 ]; then
+	ask admin_user "Name of the first admin user (empty: skip)" admin
+	case "$admin_user" in *[!A-Za-z0-9._@-]*) die "bad admin user name: letters, digits and . _ @ -" ;; esac
+fi
+regcode="" reguid=""
+if [ -n "$admin_user" ]; then
+	if admin user list | grep -qE "^[0-9a-f-]{36}  $admin_user "; then
+		say "admin user $admin_user exists: a new registration code for it"
+	else
+		admin user add --name "$admin_user" --role admin
+	fi
+	out=$(admin user registration-code --name "$admin_user" --purpose both)
+	reguid=$(echo "$out" | sed -n 's/.*(user \([0-9a-f-]*\),.*/\1/p')
+	regcode=$(echo "$out" | tail -n 1)
+	[ -n "$reguid" ] && [ -n "$regcode" ] || die "no registration code from mmp-admin: $out"
+	mkdir -p admin && chmod 700 admin
+	admin trust-file --server-tls-ca /etc/mmp/pki/tls-ca.crt --server-name "$server_name" --out /var/lib/mmp/trust.json > /dev/null
+	docker compose cp mmp-serve:/var/lib/mmp/trust.json admin/trust.json > /dev/null 2>&1
+	docker compose exec -T mmp-serve rm -f /var/lib/mmp/trust.json
+	docker compose cp mmp-serve:/etc/mmp/pki/tls-ca.crt admin/tls-ca.crt > /dev/null 2>&1
+	simg=managemyprem/signer:$version
+	docker build -q --target signer --build-arg VERSION="$version" -t "$simg" -f server/Dockerfile .. > /dev/null
+	docker run --rm --network none --entrypoint cat "$simg" /usr/share/mmp/mmp-approve.exe > admin/mmp-approve.exe
+fi
+
 echo
 docker compose logs --no-log-prefix mmp-init | grep -v '^mmp-entrypoint: init done' || true
 cat <<EOF
@@ -263,6 +297,25 @@ else cat <<EOT
 EOT
 fi)
   Status           docker compose ps
+$(if [ -n "$regcode" ]; then
+	where="NOTE: the admin port is on this host only, so mmp-approve and the browser must run here (with $server_name
+     resolving to 127.0.0.1), or run ./install.sh --admin-external first."
+	# shellcheck disable=SC2034 # used in the here-document below
+	[ "$admin_bind" = 127.0.0.1 ] || where="The admin's machine must reach $server_name:$admin_port."
+	cat <<EOT
+
+First sign-in for $admin_user (the code is shown only here, valid 24 h; a new one: ./install.sh --admin-user $admin_user):
+  $where
+  1. Copy docker/admin/ (mmp-approve.exe, trust.json, tls-ca.crt) to the admin's Windows machine. $server_name must
+     resolve to this host there (DNS or hosts file); import tls-ca.crt in the browser.
+  2. With the security key (FIDO2, e.g. a YubiKey) plugged in, in that folder:
+       mmp-approve.exe init --server https://$server_name:$admin_port --server-name $server_name --tls-ca tls-ca.crt --trust trust.json --user $admin_user
+       mmp-approve.exe register --code $regcode --user-id $reguid
+     (Linux: mmp-approve built with -tags fido2 and libfido2; the same commands.)
+  3. Sign in at https://$server_name:$admin_port/ with the key (by that name: WebAuthn takes no IP address).
+  It approves jobs once a POLICY lists the credential (INSTALL.md 3.2: --approver-credential).
+EOT
+fi)
 
 $(if [ $signer -eq 1 ]; then cat <<EOT
 Signer (LAB SETUP, docker/signer/; run it as ./mmp-sign.sh …, paths relative to docker/signer/):

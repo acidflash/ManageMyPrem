@@ -11,6 +11,10 @@ cd docker
 
 `./install.sh --server-name mmp.lab.example --trust-root ed25519:… --yes` does the same without questions. Run it again after `git pull` to update: it keeps `.env`, `signer/` and the volumes.
 
+### The first admin
+
+When the server has no users yet, `install.sh` asks for the first admin's name (or `--admin-user NAME`; again for a new code). It creates the user with the admin role and prints a one-time registration code (24 h) with the `mmp-approve` commands, and puts `mmp-approve.exe`, `trust.json` and `tls-ca.crt` in `docker/admin/`. On the admin's machine, with a FIDO2 security key: `mmp-approve.exe init …`, `mmp-approve.exe register --code …`, then sign in at `https://SERVER_NAME:9443/` with the key. The admin's machine must reach the admin port (`--admin-external`) and resolve the server name.
+
 ### The signer (lab setup)
 
 Without `--trust-root` (and without `--no-signer`), `install.sh` also does INSTALL.md 2.1 and 2.2 in `docker/signer/`: it builds `mmp-sign` (key files only), makes the trust root key file `root1.key` with a passphrase you type, and runs `mmp-sign init` for the installation (key store `file`, the lab fallback). It copies `job-entry.json`, `tls-ca.crt` and `device-ca.crt` there for the first POLICY. Run `mmp-sign` with `./mmp-sign.sh …`; paths are relative to `docker/signer/`:
