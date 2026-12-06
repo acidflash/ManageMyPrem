@@ -17,6 +17,7 @@ import (
 	"mmp/client/executor/store"
 	"mmp/client/logs"
 	"mmp/common/canon"
+	"mmp/common/devtrust"
 	"mmp/common/envelope"
 	"mmp/common/ids"
 	"mmp/common/payload"
@@ -62,6 +63,15 @@ func TestLogsCollector(t *testing.T) {
 	co, _, _ := envelope.Open(cb, inst)
 	digest := co.DigestString()
 	st.DB.Exec(`INSERT INTO catalog_items (digest, kind, item_id, version, envelope, state, effective_risk, valid) VALUES (?, 'CONFIG_ITEM', 'lab.logs', '2', ?, 'active', 'change', 1)`, digest, cb)
+	// SETTINGS are used only while the held BASELINE allows them for the device's classes (store.ValidSettings).
+	for typ, p := range map[string]any{
+		"BASELINE":      payload.Baseline{BaselineVersion: 1, CreatedAt: 1, Classes: map[string]payload.ClassBaseline{"lab": devtrust.DefaultClass()}},
+		"DEVICE_RECORD": payload.DeviceRecord{DeviceID: dev, RecordVersion: 1, Classes: []string{"lab"}, OSFamily: "linux", EnrolledAt: 1},
+	} {
+		e, _ := envelope.New(typ, 1, inst, p)
+		b, _ := e.JSON()
+		st.DB.Exec(`INSERT INTO objects (type, version, digest, envelope, installed_at) VALUES (?, 1, 'd', ?, 1)`, typ, b)
+	}
 	settings := func(maxBytes int64) {
 		se, _ := envelope.New("SETTINGS", 1, inst, payload.Settings{DeviceID: dev, SettingsVersion: 1, IssuedAt: 1, MaintenanceWindowIDs: []string{},
 			Collectors: map[string]int64{"logs": 60}, ScanIntervalS: 43200, Buffer: payload.Buffer{MaxBytes: maxBytes, MaxAgeS: 86400}, LogFilterSet: digest})

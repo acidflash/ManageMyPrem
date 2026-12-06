@@ -67,6 +67,9 @@ func (s *Service) now() int64 {
 	return s.Now().Unix()
 }
 
+// maxTrackedIPs bounds the per-address failure counts held in memory (T28).
+const maxTrackedIPs = 10000
+
 // Errors the enrollment listener maps to answers.
 var (
 	ErrToken    = errors.New("enroll: token unknown, used, revoked or expired")           // 403 E_ENROLL_TOKEN
@@ -233,14 +236,31 @@ func ParseCSR(csrPEM string) (*x509.CertificateRequest, error) {
 	return csr, nil
 }
 
-func (s *Service) failure(ctx context.Context, ip, tokenHash, why string) {
+// countFailure counts a failed attempt from ip and returns its count so far.
+func (s *Service) countFailure(ip string) int {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.failures == nil {
 		s.failures = map[string]int{}
 	}
+	if _, ok := s.failures[ip]; !ok && len(s.failures) >= maxTrackedIPs {
+		// Bounded memory against many source addresses (an IPv6 prefix): forget the addresses below the alert
+		// threshold, and everything if that isn't enough. The audit log keeps every failure.
+		for k, v := range s.failures {
+			if v < IPFailureAlert {
+				delete(s.failures, k)
+			}
+		}
+		if len(s.failures) >= maxTrackedIPs {
+			clear(s.failures)
+		}
+	}
 	s.failures[ip]++
-	n := s.failures[ip]
-	s.mu.Unlock()
+	return s.failures[ip]
+}
+
+func (s *Service) failure(ctx context.Context, ip, tokenHash, why string) {
+	n := s.countFailure(ip)
 	db.Tx(ctx, s.DB, func(tx *sql.Tx) error {
 		if tokenHash != "" {
 			// 5 failed attempts per token burn it (5.1 step 2).

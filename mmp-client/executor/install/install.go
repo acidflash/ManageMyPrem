@@ -183,7 +183,8 @@ func (in *Installer) baseline(tx *sql.Tx, raw []byte, o *envelope.Opened) error 
 	if err := in.raiseHW(tx, b.CreatedAt, pol.Time.ToleranceS); err != nil {
 		return err
 	}
-	// slice 3: re-validate the current SETTINGS against it.
+	// The held SETTINGS aren't re-checked here: every use judges them under the held baseline (store.ValidSettings,
+	// authz windows), so SETTINGS this baseline forbids stop applying at once.
 	return store.SetObject(tx, "BASELINE", b.BaselineVersion, o.DigestString(), raw, in.Now())
 }
 

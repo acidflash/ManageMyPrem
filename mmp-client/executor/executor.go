@@ -33,6 +33,8 @@ import (
 	"mmp/common/ipc"
 	"mmp/common/payload"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // Version is the client version reported in STATUS: the product version (N300), set by the package build with
@@ -73,23 +75,71 @@ type Executor struct {
 
 	agentKeyMu sync.Mutex
 	agentKey   string // base64url SPKI of the agent's current TLS key, from its last status call (N149)
+
+	egressRetry atomic.Bool // a retry of a failed egress rules push is pending
+	egressMu    sync.Mutex  // serializes PushEgressRules (read and send)
 }
 
-// applied runs after an object install committed (slice 9a): SETTINGS reschedule the collectors; a CATALOG or
-// SETTINGS change may change the active egress_rules item, which goes to mmp-egress.
+// egressRetryEvery is the interval of the retries of a failed egress rules push, egressRetryMax their number (an
+// hour; the next object install or task registration pushes again anyway).
+var (
+	egressRetryEvery = 10 * time.Second
+	egressRetryMax   = 360
+)
+
+// applied runs after an object install committed (slice 9a): SETTINGS reschedule the collectors, and so do a
+// BASELINE and a DEVICE_RECORD (the SETTINGS in force are judged under them, store.ValidSettings); a CATALOG,
+// CONFIG_ITEM, POLICY or REVOCATION may change the active egress_rules item, which goes to mmp-egress.
 func (x *Executor) applied(typ string) {
 	switch typ {
-	case "SETTINGS":
+	case "SETTINGS", "BASELINE", "DEVICE_RECORD":
 		x.Collect.Reload()
+		if typ != "SETTINGS" {
+			return
+		}
 	case "CATALOG", "CONFIG_ITEM", "POLICY", "REVOCATION":
 	default:
 		return
 	}
-	if x.EgressControl != "" {
-		if err := x.PushEgressRules(x.EgressControl); err != nil {
-			x.Log.Printf("egress rules: %v", err)
-		}
+	x.pushEgress()
+}
+
+// pushEgress sends the egress rules to mmp-egress; when that fails it retries every egressRetryEvery until it
+// succeeds, so revoked rules don't stay in force in a running mmp-egress (new registrations push first and fail
+// closed on their own).
+func (x *Executor) pushEgress() {
+	if x.EgressControl == "" {
+		return
 	}
+	// The retry flag changes only under egressMu, with the push: a push that fails while a retry loop is pending
+	// leaves the work to that loop, whose next attempt comes after it and reads the newer state.
+	x.egressMu.Lock()
+	defer x.egressMu.Unlock()
+	err := x.pushEgressLocked(x.EgressControl)
+	if err == nil {
+		return
+	}
+	x.Log.Printf("egress rules: %v (retrying every %s)", err, egressRetryEvery)
+	if !x.egressRetry.CompareAndSwap(false, true) {
+		return
+	}
+	ctl, every, left := x.EgressControl, egressRetryEvery, egressRetryMax
+	var retry func()
+	retry = func() {
+		x.egressMu.Lock()
+		defer x.egressMu.Unlock()
+		if err := x.pushEgressLocked(ctl); err != nil {
+			if left--; left > 0 {
+				time.AfterFunc(every, retry)
+				return
+			}
+			x.Log.Printf("egress rules: still not pushed after %d retries: %v", egressRetryMax, err)
+		} else {
+			x.Log.Printf("egress rules: pushed after a retry")
+		}
+		x.egressRetry.Store(false)
+	}
+	time.AfterFunc(every, retry)
 }
 
 // New opens the state and the key and builds the parts (5.1 steps 1–3).
@@ -388,7 +438,7 @@ func dedupe(in []string) []string {
 
 // RebootSettings is the held SETTINGS.reboot (nil when none is held; system.reboot, N223).
 func (x *Executor) RebootSettings() *payload.RebootSettings {
-	s, err := store.Settings(x.Store.DB)
+	s, err := store.ValidSettings(x.Store.DB)
 	if err != nil || s == nil {
 		return nil
 	}
@@ -405,7 +455,7 @@ func (x *Executor) RequiredServices(def []string) []string {
 
 // UpdateSource is SETTINGS.update_source ("respect" when none is held; N188).
 func (x *Executor) UpdateSource() string {
-	if s, err := store.Settings(x.Store.DB); err == nil && s != nil && s.UpdateSource != "" {
+	if s, err := store.ValidSettings(x.Store.DB); err == nil && s != nil && s.UpdateSource != "" {
 		return s.UpdateSource
 	}
 	return "respect"

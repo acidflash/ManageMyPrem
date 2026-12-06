@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"mmp/common/authz"
+	"mmp/common/baseline"
 	"mmp/common/canon"
 	"mmp/common/envelope"
 	"mmp/common/ipc"
@@ -61,10 +62,37 @@ func Settings(q Q) (*payload.Settings, error) {
 	return &s, PayloadOf(env, &s)
 }
 
+// ValidSettings is the held SETTINGS when they still pass the held BASELINE for the device's classes (Common 5.11),
+// else nil, as if none were held. SETTINGS are checked against the baseline when they are installed, but a newer
+// BASELINE may forbid what they select (a log filter, an update source, a collector interval), and a server that
+// doesn't send new SETTINGS must not keep the old ones in force: like the window check of authorization, every use
+// outside it judges them under the current baseline.
+func ValidSettings(q Q) (*payload.Settings, error) {
+	s, err := Settings(q)
+	if err != nil || s == nil {
+		return nil, err
+	}
+	bl, err := Baseline(q)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := Record(q)
+	if err != nil {
+		return nil, err
+	}
+	if rec == nil || baseline.ValidateSettings(bl, rec.Classes, s) != nil {
+		return nil, nil
+	}
+	return s, nil
+}
+
 // ActiveConfig returns the active CONFIG_ITEMs of a kind (log_filters, egress_rules) with their digests, in digest
-// order. At most one egress_rules item is ever active (N259).
+// order. At most one egress_rules item is ever active (N259). An item whose digest a REVOCATION lists is not active,
+// whatever its catalog state: a revoked egress rule or log filter stops applying at once (the egress rules are pushed
+// again after every REVOCATION), and a later CATALOG can't bring it back.
 func ActiveConfig(q Q, kind string) ([]string, []payload.ConfigItem, error) {
-	rows, err := q.Query("SELECT digest, envelope FROM catalog_items WHERE kind = 'CONFIG_ITEM' AND state = 'active' AND valid = 1 ORDER BY digest")
+	rows, err := q.Query(`SELECT digest, envelope FROM catalog_items c WHERE kind = 'CONFIG_ITEM' AND state = 'active' AND valid = 1
+		AND NOT EXISTS (SELECT 1 FROM revoked_items r WHERE r.kind = 'config_digest' AND r.ref = c.digest) ORDER BY digest`)
 	if err != nil {
 		return nil, nil, err
 	}

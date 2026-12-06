@@ -32,7 +32,7 @@ const (
 
 // filters returns the held SETTINGS' log_filter_set digest and its body (Common 5.11): nil when there is none.
 func filters(q store.Q) (string, *payload.LogFilters, *payload.Settings) {
-	s, err := store.Settings(q)
+	s, err := store.ValidSettings(q)
 	if err != nil || s == nil || s.LogFilterSet == "" {
 		return "", nil, s
 	}

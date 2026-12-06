@@ -38,6 +38,9 @@ type Server struct {
 	hits map[string][]time.Time
 }
 
+// maxTrackedIPs bounds the per-address rate limit state held in memory.
+const maxTrackedIPs = 10000
+
 func (s *Server) allow(ip string) bool {
 	limit := s.RatePerMin
 	if limit <= 0 {
@@ -49,6 +52,19 @@ func (s *Server) allow(ip string) bool {
 		s.hits = map[string][]time.Time{}
 	}
 	now := time.Now()
+	if _, ok := s.hits[ip]; !ok && len(s.hits) >= maxTrackedIPs {
+		// Bounded memory against many source addresses: drop the addresses with no request in the last minute. If
+		// that isn't enough, a new address is refused (fail closed): clearing the table would reset the limit of the
+		// addresses already limited.
+		for k, ts := range s.hits {
+			if len(ts) == 0 || now.Sub(ts[len(ts)-1]) >= time.Minute {
+				delete(s.hits, k)
+			}
+		}
+		if len(s.hits) >= maxTrackedIPs {
+			return false
+		}
+	}
 	keep := s.hits[ip][:0]
 	for _, t := range s.hits[ip] {
 		if now.Sub(t) < time.Minute {
@@ -177,7 +193,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, certFile, keyFile s
 		return err
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2", "http/1.1"}}
-	srv := &http.Server{Handler: s.Handler(), TLSConfig: cfg, ReadHeaderTimeout: 10 * time.Second, ErrorLog: s.Log,
+	// Unauthenticated: a request (head and body, at most 64 KiB) must arrive within 30 s, an idle connection is closed.
+	srv := &http.Server{Handler: s.Handler(), TLSConfig: cfg, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+		IdleTimeout: 120 * time.Second, ErrorLog: s.Log,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	go func() {
 		<-ctx.Done()

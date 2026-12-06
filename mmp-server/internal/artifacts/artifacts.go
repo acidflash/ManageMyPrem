@@ -166,7 +166,8 @@ func (s *Store) ServeTLS(ctx context.Context, ln net.Listener, certFile, keyFile
 		return err
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2", "http/1.1"}}
-	srv := &http.Server{Handler: s.Handler(), TLSConfig: cfg, ReadHeaderTimeout: 10 * time.Second, ErrorLog: logger,
+	// No ReadTimeout or WriteTimeout: GET has no body, and a package download may take long. Idle connections close.
+	srv := &http.Server{Handler: s.Handler(), TLSConfig: cfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second, ErrorLog: logger,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	go func() {
 		<-ctx.Done()

@@ -63,7 +63,7 @@ func (c *Collector) Reload() {
 // intervals are the health and inventory intervals and the HEALTH services: SETTINGS.collectors and
 // SETTINGS.reboot.required_services when SETTINGS are held (Common 5.11), else the defaults.
 func (c *Collector) logsInterval() time.Duration {
-	if s, err := store.Settings(c.Store.DB); err == nil && s != nil && s.Collectors["logs"] > 0 {
+	if s, err := store.ValidSettings(c.Store.DB); err == nil && s != nil && s.Collectors["logs"] > 0 {
 		return time.Duration(s.Collectors["logs"]) * time.Second
 	}
 	return LogsEvery
@@ -74,7 +74,7 @@ func (c *Collector) intervals() (time.Duration, time.Duration, []string) {
 	if svc == nil {
 		svc = DefaultServices
 	}
-	s, err := store.Settings(c.Store.DB)
+	s, err := store.ValidSettings(c.Store.DB)
 	if err != nil || s == nil {
 		return h, i, svc
 	}

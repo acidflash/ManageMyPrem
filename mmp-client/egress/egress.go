@@ -72,7 +72,16 @@ type Proxy struct {
 	repoHosts   map[string]map[string]bool
 	RepoNotices []repos.Host // mirrorlist, metalink and mirror+ sources (W_REPO_POLICY)
 	learned     learnedSet
+	conns       chan struct{} // connections in handle, at most maxConns
 }
+
+// The proxy reads a request before it knows the task. Any local process can connect: the request head is capped at
+// maxHead bytes and at most maxConns connections are handled at once, so it can't be made to hold unbounded memory
+// or goroutines; more wait in the listen backlog.
+const (
+	maxHead  = 64 << 10
+	maxConns = 256
+)
 
 // Rules is the set_rules body: the verified egress_rules body of the one active item (N259) and its digest; a
 // null body clears them.
@@ -317,15 +326,30 @@ func (p *Proxy) count(decision, reason string) {
 // Serve accepts proxy connections on ln until ctx ends.
 func (p *Proxy) Serve(ctx context.Context, ln net.Listener) error {
 	go func() { <-ctx.Done(); ln.Close() }()
+	p.mu.Lock()
+	if p.conns == nil {
+		p.conns = make(chan struct{}, maxConns)
+	}
+	conns := p.conns
+	p.mu.Unlock()
 	for {
+		select {
+		case conns <- struct{}{}:
+		case <-ctx.Done():
+			return nil
+		}
 		c, err := ln.Accept()
 		if err != nil {
+			<-conns
 			if ctx.Err() != nil {
 				return nil
 			}
 			return err
 		}
-		go p.handle(ctx, c)
+		go func() {
+			defer func() { <-conns }()
+			p.handle(ctx, c)
+		}()
 	}
 }
 
@@ -377,12 +401,14 @@ func (p *Proxy) auth(h string) *Task {
 
 func (p *Proxy) handle(ctx context.Context, c net.Conn) {
 	c.SetDeadline(p.Now().Add(30 * time.Second))
-	br := bufio.NewReader(c)
+	head := &io.LimitedReader{R: c, N: maxHead}
+	br := bufio.NewReader(head)
 	req, err := http.ReadRequest(br)
 	if err != nil {
 		c.Close()
 		return
 	}
+	head.N = 1<<63 - 1 // the head is read: a CONNECT tunnel relays without a limit
 	host := req.Host
 	t := p.auth(req.Header.Get("Proxy-Authorization"))
 	plain := req.Method != http.MethodConnect
