@@ -9,8 +9,9 @@
 #                 its accounts, the schema and the grants. Safe to run again: it runs at every start of the stack.
 #   serve|worker  mmp-server serve|worker --config /etc/mmp/server.json
 #   admin ARGS    mmp-admin ARGS (the default --config is /etc/mmp/server.json)
+#   cert-names    the names in the server certificate (install.sh checks them before a change)
 #   anything else is run as given.
-set -eu
+set -euf
 umask 077
 ETC=/etc/mmp
 CFG=$ETC/server.json
@@ -18,6 +19,14 @@ CFG=$ETC/server.json
 die() { echo "mmp-entrypoint: $*" >&2; exit 1; }
 
 sql_root() { MYSQL_PWD=$(cat "$MARIADB_ROOT_PASSWORD_FILE") mariadb -h "$DB_HOST" -P "$DB_PORT" -u root --protocol=tcp "$@"; }
+
+# names N…: the names sorted and space-separated. cert_names: the DNS and IP names of the server certificate, so.
+names() { printf '%s\n' "$@" | sort -u | tr '\n' ' ' | sed 's/ $//'; echo; }
+cert_names() {
+	# shellcheck disable=SC2046 # one name per word
+	names $(openssl x509 -in $ETC/pki/server.crt -noout -ext subjectAltName | sed 1d | tr ',' '\n' |
+		sed -n 's/^ *DNS://p; s/^ *IP Address://p')
+}
 
 init() {
 	: "${MMP_SERVER_NAME:?set MMP_SERVER_NAME in .env (the DNS name clients and browsers use)}"
@@ -48,6 +57,11 @@ init() {
 		mv $ETC/job-entry.json.tmp $ETC/job-entry.json
 		mv $ETC/job.key.tmp $ETC/job.key
 	fi
+	# The server certificate is made once, for the names at that time: refuse a config whose names differ from them.
+	# shellcheck disable=SC2086 # one name per word (set -f: no globbing)
+	want=$(names $MMP_SERVER_NAME ${MMP_EXTRA_NAMES:-})
+	have=$(cert_names)
+	[ "$have" = "$want" ] || die "the server certificate is for '$have', not '$want': set those names in .env again"
 	for f in $ETC/pki/tls-ca.crt $ETC/pki/server.crt $ETC/pki/server.key $ETC/pki/device-ca.crt $ETC/pki/device-ca.key $ETC/job.key; do
 		[ -s "$f" ] || die "$f is missing or empty: restore /etc/mmp from a backup"
 	done
@@ -112,5 +126,6 @@ case "$cmd" in
 	init) init ;;
 	serve | worker) exec mmp-server "$cmd" --config $CFG "$@" ;;
 	admin) exec mmp-admin "$@" ;;
+	cert-names) cert_names ;;
 	*) exec "$cmd" "$@" ;;
 esac

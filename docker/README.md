@@ -6,6 +6,15 @@ The server, its worker and MariaDB with Docker Compose. It does what [INSTALL.md
 
 ```sh
 cd docker
+./install.sh        # asks for the server name and the trust root key ID, writes .env, builds, starts and waits
+```
+
+`./install.sh --server-name mmp.lab.example --trust-root ed25519:… --yes` does the same without questions. Run it again after `git pull` to update: it keeps `.env` and the volumes.
+
+By hand:
+
+```sh
+cd docker
 cp .env.example .env && chmod 600 .env    # fill in MMP_SERVER_NAME, MMP_TRUST_ROOT_KEY_IDS, MARIADB_ROOT_PASSWORD
 docker compose up -d --build
 docker compose logs mmp-init              # the server TLS CA pin, the job key's POLICY entry
