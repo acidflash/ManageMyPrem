@@ -35,6 +35,15 @@ func (e *Engine) Pause(ctx context.Context, id, actor string) error {
 // (the admin's decision, audited), so its transition follows the gate and the wait only.
 func (e *Engine) Resume(ctx context.Context, id, actor string) error {
 	return e.admin(ctx, id, actor, func(tx *sql.Tx, r *ro) error {
+		// N385: a rollout whose task version left the catalog can't go on; its jobs would be refused.
+		var active int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_active WHERE digest = ? AND generation = (SELECT MAX(generation) FROM catalog_active)`,
+			r.TaskDigest).Scan(&active); err != nil {
+			return err
+		}
+		if active == 0 {
+			return errors.New("rollout: its task version is no longer in the catalog: abort it and start a rollout of the new version")
+		}
 		switch r.State {
 		case Paused:
 			return setState(ctx, tx, r, Active, actor, nil)

@@ -367,6 +367,13 @@ func versionLess(a, b string) bool {
 // (or replace when non-nil) plus add minus remove. Every digest must be an imported item. The context carries
 // the items of the old and the new list, for the review.
 func (x *Exporter) Catalog(ctx context.Context, replace, add, remove []string) (*draft.Draft, error) {
+	return x.CatalogWith(ctx, replace, add, remove, nil)
+}
+
+// CatalogWith is Catalog for a signing request (package signreq): pending are digests of objects that are drafts of
+// the same request, not imported yet. They may be in the active list; their envelopes can't be in the context, so
+// mmp-sign adds them once it has signed them (signreq.Attach).
+func (x *Exporter) CatalogWith(ctx context.Context, replace, add, remove, pending []string) (*draft.Draft, error) {
 	c, err := x.context(ctx)
 	if err != nil {
 		return nil, err
@@ -394,6 +401,9 @@ func (x *Exporter) Catalog(ctx context.Context, replace, add, remove []string) (
 		active = []string{}
 	}
 	for _, d := range append(slices.Clone(active), old.Active...) {
+		if slices.Contains(pending, d) {
+			continue
+		}
 		var env []byte
 		err := x.DB.QueryRowContext(ctx, "SELECT envelope FROM catalog_items WHERE digest = ?", d).Scan(&env)
 		if errors.Is(err, sql.ErrNoRows) {

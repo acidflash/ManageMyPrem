@@ -1,4 +1,6 @@
-{{define "content"}}<h1>Review {{.Data.Kind}} <span class="mono">{{.Data.ID}}</span></h1>
+{{define "content"}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/approvals">Approvals</a> › Review</nav>
+<div class="titlebar"><h1>Review {{.Data.Kind}}</h1><span class="sub">Request {{template "id" .Data.ID}}</span></div>
+{{if .Data.Label}}<p>Listed as <strong>{{.Data.Label}}</strong> <span class="unsigned">Label by {{.Data.LabelBy}} · not signed</span><br><span class="muted">The label is the requester's own text. Your key signs what the review below says, not the label.</span></p>{{end}}
 <p class="muted">The same review mmp-approve shows: computed from the verified request bundle (POLICY chain from the trust root, catalog, tasks, device records).</p>
 <pre>{{.Data.Text}}</pre>
 {{if .Data.Windows}}<h2>Maintenance windows (server check, with each device's SETTINGS)</h2><ul>{{range .Data.Windows}}<li>{{.}}</li>{{end}}</ul>{{end}}
@@ -6,4 +8,8 @@
 <div class="note">POLICY {{.Data.Policy}} ({{.Data.Mode}} mode) allows browser approvals of a {{.Data.Kind}} from {{.Data.Origin}}. Your security key signs this object's digest.</div>
 <button id="approve-button" type="button" data-id="{{.Data.ID}}">Approve with security key</button><span id="approve-msg" class="msg"></span>
 {{else}}<div class="note">You don't hold the {{.Data.Role}} role in POLICY {{.Data.Policy}}.</div>{{end}}
-{{else}}<div class="note">POLICY {{.Data.Policy}} ({{.Data.Mode}} mode) doesn't allow browser approvals of a {{.Data.Kind}} from {{.Data.Origin}}. Approve on your workstation with:<br><span class="mono">mmp-approve approve {{.Data.ID}}</span>{{if eq .Data.Kind "device_record"}} (or <span class="mono">mmp-approve sign-record {{.Data.ID}}</span>){{end}}</div>{{end}}{{end}}
+{{else}}<div class="note">POLICY {{.Data.Policy}} ({{.Data.Mode}} mode) doesn't allow browser approvals of a {{.Data.Kind}} from {{.Data.Origin}}. Approve on your workstation with:<br><span class="mono">mmp-approve approve {{.Data.ID}}</span> <button type="button" class="copy" data-copy="mmp-approve approve {{.Data.ID}}">Copy command</button>{{if eq .Data.Kind "device_record"}} (or <span class="mono">mmp-approve sign-record {{.Data.ID}}</span>){{end}}</div>{{end}}
+{{if or (eq .Data.Kind "job") (eq .Data.Kind "batch")}}<h2>Cancel instead</h2>
+{{if .Data.NoCancel}}<p class="muted">{{.Data.NoCancel}}</p>{{else}}<form method="post" action="/{{if eq .Data.Kind "job"}}jobs{{else}}batches{{end}}/{{.Data.ID}}/cancel" class="filters" data-confirm="{{if eq .Data.Kind "job"}}Cancel this job?{{else}}Cancel every job of this batch?{{end}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="approvals">
+<label>Reason (audited) <input type="text" name="reason" maxlength="200" size="40"></label><button class="danger" type="submit">{{if eq .Data.Kind "job"}}Cancel the job{{else}}Cancel the whole batch{{end}}</button></form>
+<p class="muted">{{if eq .Data.Kind "batch"}}<a href="/batches/{{.Data.ID}}">The batch and its jobs</a> · {{end}}Cancelling asks you to confirm it's you if your sign-in is older than 5 minutes.</p>{{end}}{{end}}{{end}}

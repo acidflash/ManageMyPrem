@@ -2,7 +2,7 @@
 # Repository: https://github.com/OldNGrumpy/ManageMyPrem
 # LLD Client 2.1.1. Tasks run as transient units of PID 1, not children, so they inherit none of this (6.1).
 # Slice 12 (N241, N152): ProtectSystem=strict with only the task directories writable besides the state and runtime
-# directories; the bounding set the executor needs (N347); no core files. Package-manager steps run as their own
+# directories (and, N391, the watchdog's directory); the bounding set the executor needs (N347); no core files. Package-manager steps run as their own
 # units (N346), so nothing in here writes to the system.
 [Unit]
 Description=MMP executor
@@ -16,8 +16,10 @@ RuntimeDirectoryMode=0750
 RuntimeDirectoryPreserve=yes
 # The run directories of unprivileged tasks (run/linux): created by postinst and again outside the sandbox before each
 # start; "-" because systemd 252 (RHEL 9) sets up the namespace for the "+" command too and fails on a missing path.
-ExecStartPre=+/bin/sh -c 'umask 077; mkdir -p /var/lib/private/mmp-tasks; mkdir -p /var/lib/mmp-tasks; chmod 0711 /var/lib/mmp-tasks'
-ReadWritePaths=-/var/lib/mmp-tasks -/var/lib/private/mmp-tasks
+# N391: client.update keeps the watchdog (a copy of this executor) in /usr/lib/mmp/rollback, where the rpm's SELinux
+# rule gives it bin_t; that one directory under /usr is writable.
+ExecStartPre=+/bin/sh -c 'umask 077; mkdir -p /var/lib/private/mmp-tasks; mkdir -p /var/lib/mmp-tasks; chmod 0711 /var/lib/mmp-tasks; mkdir -p -m 0700 /usr/lib/mmp/rollback'
+ReadWritePaths=-/var/lib/mmp-tasks -/var/lib/private/mmp-tasks -/usr/lib/mmp/rollback
 Restart=on-failure
 RestartSec=5
 UMask=0077

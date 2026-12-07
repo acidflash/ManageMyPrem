@@ -1,6 +1,6 @@
-# Installing ManageMyPrem 0.15.0-alpha.1
+# Installing ManageMyPrem 0.15.0-alpha.7
 
-**Alpha, for testing only. Not for production.** The release notes (`docs/release-notes-0.15.0-alpha.1.md`) list what works and the known gaps.
+**Alpha, for testing only. Not for production.** The release notes (`docs/release-notes-0.15.0-alpha.7.md`) list what works and the known gaps.
 
 An installation has four parts:
 
@@ -27,7 +27,7 @@ Commands below run as root on the server unless they say otherwise. `SERVER` is 
 
 ```sh
 apt install mariadb-server
-tar xzf mmp-server-0.15.0-alpha.1-linux-amd64.tar.gz -C /usr/local/bin mmp-server mmp-admin
+tar xzf mmp-server-0.15.0-alpha.7-linux-amd64.tar.gz -C /usr/local/bin mmp-server mmp-admin
 mkdir -p /etc/mmp /var/lib/mmp/artifacts && chmod 700 /etc/mmp
 ```
 
@@ -119,7 +119,7 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-`mmp-worker.service` is the same with `worker` instead of `serve`. Then:
+`mmp-worker.service` is the same with `worker` instead of `serve`. Both run as root without sandboxing in this alpha (a known gap): give the server a host of its own. Then:
 
 ```sh
 systemctl daemon-reload && systemctl enable --now mmp-serve mmp-worker
@@ -166,6 +166,8 @@ Every signed object goes through one round: on the server, `mmp-admin export …
 
 3. Do the same for a BASELINE (`mmp-admin export baseline --class NAME=class.json`, signed by a root) and the first TASKs and CATALOG (`export task --manifest …`, `export catalog --add sha256:…`, signed by the catalog signer).
 
+   Later tasks can be written in the web GUI instead (Catalog › New task): it builds one signing request file for `mmp-sign` with the task and the catalog, and takes the signed file back (`docs/gui-builder.md`).
+
 ### 3.2 Approvers
 
 On the server:
@@ -188,7 +190,7 @@ mmp-admin enroll token create --config /etc/mmp/server.json --class NAME --expir
 **Ubuntu and RHEL:**
 
 ```sh
-mmp-client-setup --trust trust.json --token TOKEN --ca-fingerprint sha256:<pin> --package mmp-client_0.15.0-alpha.1_amd64.deb
+mmp-client-setup --trust trust.json --token TOKEN --ca-fingerprint sha256:<pin> --package mmp-client_0.15.0-alpha.7_amd64.deb
 ```
 
 Use the `.rpm` on RHEL. The agent enrolls at its first start.
@@ -196,7 +198,7 @@ Use the `.rpm` on RHEL. The agent enrolls at its first start.
 **Windows** (elevated). `MMPKEEPSTATE=1` on uninstall keeps the identity.
 
 ```bat
-msiexec /i mmp-client-0.15.0-alpha.1-x64.msi TRUSTFILE=C:\path\trust.json ENROLLTOKEN=TOKEN CAFINGERPRINT=sha256:<pin> /qn
+msiexec /i mmp-client-0.15.0-alpha.7-x64.msi TRUSTFILE=C:\path\trust.json ENROLLTOKEN=TOKEN CAFINGERPRINT=sha256:<pin> /qn
 ```
 
 Then, on the server:

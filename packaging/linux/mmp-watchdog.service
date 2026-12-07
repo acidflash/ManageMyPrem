@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Repository: https://github.com/OldNGrumpy/ManageMyPrem
 # LLD Client 8.9 step 6: the update watchdog is the copy of the previous executor the client.update action keeps in
-# rollback/. Without an armed update it exits at once; without the copy it doesn't start.
+# /usr/lib/mmp/rollback (N391: there the rpm's SELinux rule gives it bin_t; in /var/lib it got var_lib_t and failed
+# with 203/EXEC). Without an armed update it stops mmp-watchdog.timer; without the copy it doesn't start.
 [Unit]
 Description=MMP update watchdog
 [Service]
 Type=oneshot
-ExecCondition=/usr/bin/test -x /var/lib/mmp-executor/rollback/mmp-watchdog
-ExecStart=/var/lib/mmp-executor/rollback/mmp-watchdog watchdog --state /var/lib/mmp-executor
+ExecCondition=/usr/bin/test -x /usr/lib/mmp/rollback/mmp-watchdog
+ExecStart=/usr/lib/mmp/rollback/mmp-watchdog watchdog --state /var/lib/mmp-executor

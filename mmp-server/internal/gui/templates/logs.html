@@ -8,6 +8,6 @@
 <label>Text <input type="search" name="text" value="{{.Data.Q.text}}"></label>
 <button type="submit">Search</button></form>
 <div id="results">{{if .Data.Err}}<div class="error">{{.Data.Err}}</div>{{end}}
-<table><tr><th>Time</th><th>Host</th><th>Level</th><th>Source</th><th>Message</th></tr>
-{{range .Data.Entries}}<tr><td>{{ts .TS}}</td><td>{{.Host}}</td><td class="sev-{{.Level}}">{{.Level}}</td><td>{{.Source}}</td><td class="mono">{{.Message}}{{if ne .Fields "{}"}}<br><span class="muted">{{.Fields}}</span>{{end}}</td></tr>
-{{else}}<tr><td colspan="5" class="muted">no log entries match</td></tr>{{end}}</table></div>{{end}}
+<table><thead><tr><th>Time</th><th>Host</th><th>Level</th><th>Source</th><th>Message</th></tr></thead><tbody>
+{{range .Data.Entries}}<tr><td class="nowrap">{{ts .TS}}</td><td>{{.Host}}</td><td class="sev-{{.Level}}">{{.Level}}</td><td>{{.Source}}</td><td class="mono">{{.Message}}{{if ne .Fields "{}"}}<br><span class="muted">{{.Fields}}</span>{{end}}</td></tr>
+{{else}}<tr><td colspan="5" class="muted">no log entries match</td></tr>{{end}}</tbody></table></div>{{end}}

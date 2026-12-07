@@ -32,7 +32,8 @@ const pendingTTL = 300
 // resumable are the paths a pending action may name: every step-up-guarded form (TestStepUpRoutesResumable checks
 // that each handler calling stepUp has its route here). Job and batch cancel came with N301 and were missing until
 // N357.
-var resumable = regexp.MustCompile(`^/(users/[0-9a-f-]{36}/registration-code|trust/export/[a-z]+|(jobs|batches)/[0-9a-f-]{36}/cancel)$`)
+var resumable = regexp.MustCompile(`^/(users/[0-9a-f-]{36}/registration-code|trust/export/[a-z]+|(jobs|batches)/[0-9a-f-]{36}/cancel|` +
+	`catalog/drafts/[0-9a-f-]{36}/request|catalog/requests/[0-9a-f-]{36}/upload|catalog/activate/sha256:[0-9a-f]{64})$`)
 
 type pendingAction struct {
 	Path string     `json:"path"`
@@ -98,6 +99,24 @@ func (s *Server) describe(ctx context.Context, p *pendingAction) (string, string
 		name := uid
 		s.DB.QueryRowContext(ctx, "SELECT display_name FROM users WHERE user_id = ?", uid).Scan(&name)
 		return fmt.Sprintf("Create a one-time registration code (purpose %s) for %s.", p.Form.Get("purpose"), name), "New code for " + name
+	}
+	if strings.HasPrefix(p.Path, "/catalog/") { // the builder (builder.go)
+		switch parts[2] {
+		case "drafts":
+			what := "this task"
+			if d, err := s.builder().Get(ctx, parts[3]); err == nil {
+				what = d.Title() + " " + d.Version
+			}
+			return fmt.Sprintf("Create the signing request for %s.", what), "Create signing request"
+		case "requests":
+			what := "this signing request"
+			if d, err := s.builder().Get(ctx, parts[3]); err == nil {
+				what = d.Title() + " " + d.Version
+			}
+			return fmt.Sprintf("Import the signed file you chose for %s. The server checks every signature first.", what), "Import the signed file"
+		}
+		t := s.taskName(ctx, parts[3])
+		return fmt.Sprintf("Create a signing request that adds %s %s to the catalog.", t.Name, t.Version), "Create signing request"
 	}
 	kind := strings.TrimPrefix(p.Path, "/trust/export/")
 	return fmt.Sprintf("Export the next %s draft for mmp-sign.", strings.ToUpper(kind)), "Export " + strings.ToUpper(kind) + " draft"

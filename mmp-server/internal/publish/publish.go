@@ -327,6 +327,9 @@ func (im *Importer) catalog(ctx context.Context, tx *sql.Tx, raw []byte, o *enve
 	if err := store(ctx, tx, raw, o, "CATALOG", c.Generation, actor, pol.PolicyVersion); err != nil {
 		return nil, err
 	}
+	if err := recordReplaced(ctx, tx, gen, c.Generation, o.DigestString()); err != nil {
+		return nil, err
+	}
 	return &Result{"CATALOG", o.DigestString(), fmt.Sprint(c.Generation)}, nil
 }
 
@@ -467,6 +470,62 @@ func addRevoked(ctx context.Context, tx *sql.Tx, kind, ref string, seq int64) er
 	if seq < cur.Int64 {
 		_, err := tx.ExecContext(ctx, "UPDATE revoked SET revocation_seq = ? WHERE kind = ? AND ref = ?", seq, kind, ref)
 		return err
+	}
+	return nil
+}
+
+// recordReplaced notes, in the import's transaction, every TASK version the previous catalog (generation prev) had
+// active and the new one (next) doesn't (N385): package replace follows each row up (schedules moved or left with an
+// alert, the version's jobs that haven't started cancelled, moved schedules planned again). new_digest is the
+// highest version of the same task_id active in the new catalog, if any.
+func recordReplaced(ctx context.Context, tx *sql.Tx, prev, next int64, catalogDigest string) error {
+	if prev == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT i.digest, i.item_id FROM catalog_active a JOIN catalog_items i ON i.digest = a.digest
+		WHERE a.generation = ? AND i.kind = 'TASK' AND a.digest NOT IN (SELECT digest FROM catalog_active WHERE generation = ?) ORDER BY i.digest`, prev, next)
+	if err != nil {
+		return err
+	}
+	type gone struct{ digest, item string }
+	var gs []gone
+	for rows.Next() {
+		var g gone
+		if err := rows.Scan(&g.digest, &g.item); err != nil {
+			rows.Close()
+			return err
+		}
+		gs = append(gs, g)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, g := range gs {
+		vrows, err := tx.QueryContext(ctx, `SELECT i.digest, i.version FROM catalog_active a JOIN catalog_items i ON i.digest = a.digest
+			WHERE a.generation = ? AND i.kind = 'TASK' AND i.item_id = ?`, next, g.item)
+		if err != nil {
+			return err
+		}
+		var best, bestV string
+		for vrows.Next() {
+			var d, v string
+			if err := vrows.Scan(&d, &v); err != nil {
+				vrows.Close()
+				return err
+			}
+			if best == "" || authz.CompareVersions(v, bestV) > 0 {
+				best, bestV = d, v
+			}
+		}
+		vrows.Close()
+		if err := vrows.Err(); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO task_replacements (generation, old_digest, new_digest, catalog_digest, task_id, state, created_at)
+			VALUES (?, ?, NULLIF(?, ''), ?, ?, 'pending', UTC_TIMESTAMP(6))`, next, g.digest, best, catalogDigest, g.item); err != nil {
+			return err
+		}
 	}
 	return nil
 }

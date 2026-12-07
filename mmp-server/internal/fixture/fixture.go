@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"mmp/common/devtrust"
+	"mmp/common/enrollproof"
 	"mmp/common/envelope"
 	"mmp/common/ids"
 	"mmp/common/payload"
@@ -115,13 +116,14 @@ func (f *Fixture) AddDevice(t *testing.T, hostname, osFamily string) (string, ed
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := &enroll.Service{DB: f.DB, CA: dca}
+	svc := &enroll.Service{DB: f.DB, CA: dca, InstallationID: f.Installation}
 	tok, _, err := svc.CreateToken(ctx, "test", 0, []string{"lab"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	key, csrPEM := NewCSR(t)
-	er, err := svc.Enroll(ctx, proto.EnrollRequest{Token: tok, CSRPEM: csrPEM, ExecutorKey: ek, OSFamily: osFamily, Hostname: hostname}, "127.0.0.1")
+	er, err := svc.Enroll(ctx, proto.EnrollRequest{Token: tok, CSRPEM: csrPEM, ExecutorKey: ek, OSFamily: osFamily, Hostname: hostname,
+		ExecutorProof: EnrollProof(t, f.Installation, priv, csrPEM, tok)}, "127.0.0.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +164,24 @@ func NewCSR(t testing.TB) (*ecdsa.PrivateKey, string) {
 		t.Fatal(err)
 	}
 	return k, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))
+}
+
+// EnrollProof is the executor's ENROLL_PROOF over a CSR (PEM) and token, signed with priv (review finding #3).
+func EnrollProof(t testing.TB, installation string, priv ed25519.PrivateKey, csrPEM, token string) json.RawMessage {
+	t.Helper()
+	blk, _ := pem.Decode([]byte(csrPEM))
+	if blk == nil {
+		t.Fatal("fixture: no CSR PEM")
+	}
+	csr, err := enrollproof.ParseCSR(blk.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := devtrust.Sign(enrollproof.Type, installation, enrollproof.For(csr, token), priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
 }
 
 // SignAs signs an executor-signed payload with the given executor key.

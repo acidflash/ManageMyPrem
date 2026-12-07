@@ -46,7 +46,7 @@ const generalLimit = 64 << 10
 var supported = map[string]int64{
 	"POLICY": 2, "BASELINE": 2, "DEVICE_RECORD": 2, "TASK": 2, "CONFIG_ITEM": 2, "CATALOG": 2, "REVOCATION": 2,
 	"JOB": 2, "APPROVAL": 2, "STANDING_APPROVAL": 2, "SETTINGS": 2, "CANCEL": 2,
-	"RESULT": 2, "INVENTORY": 2, "LOGBATCH": 2, "STATUS": 2, "HEALTH": 2,
+	"RESULT": 2, "INVENTORY": 2, "LOGBATCH": 2, "STATUS": 2, "HEALTH": 2, "ENROLL_PROOF": 2,
 }
 
 // CurrentVer is the envelope version new signer-key objects (mmp-sign) are made in (N362). Server and executor

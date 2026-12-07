@@ -254,9 +254,9 @@ type rolloutHarness struct {
 }
 
 func (h *rolloutHarness) newStub(t *testing.T, host string) *stubDev {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	_, priv, _ := ed25519.GenerateKey(nil)
 	dir := h.e.p("stub-" + host)
-	id := h.enroll.enrollStub(t, host, "windows", payload.ExecutorKey{KeyID: ids.Ed25519KeyID(pub), Alg: "ed25519", Pub: envelope.B64.EncodeToString(pub)}, dir)
+	id := h.enroll.enrollStub(t, host, "windows", priv, dir)
 	tid, err := tlsid.Load(dir)
 	if err != nil {
 		t.Fatal(err)

@@ -15,10 +15,12 @@ import (
 	"encoding/pem"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"mmp/common/canon"
+	"mmp/common/enrollproof"
 	"mmp/common/envelope"
 	"mmp/common/ids"
 	"mmp/common/payload"
@@ -44,13 +46,19 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	r := &rig{t: t, f: f, now: time.Now().Unix(), ctx: context.Background()}
-	r.svc = &enroll.Service{DB: f.DB, CA: dca, Now: func() time.Time { return time.Unix(r.now, 0) }}
+	r.svc = &enroll.Service{DB: f.DB, CA: dca, Now: func() time.Time { return time.Unix(r.now, 0) }, InstallationID: f.Installation}
+	execPrivs.Store(ids.Ed25519KeyID(f.ExecutorPriv.Public().(ed25519.PublicKey)), f.ExecutorPriv) // re-enrollment of the fixture device
 	return r
 }
 
+// execPrivs holds the private half of every test executor key, so request can sign the ENROLL_PROOF.
+var execPrivs sync.Map
+
 func execKey() (payload.ExecutorKey, ed25519.PrivateKey) {
 	pub, priv, _ := ed25519.GenerateKey(nil)
-	return payload.ExecutorKey{KeyID: ids.Ed25519KeyID(pub), Alg: "ed25519", Pub: envelope.B64.EncodeToString(pub)}, priv
+	ek := payload.ExecutorKey{KeyID: ids.Ed25519KeyID(pub), Alg: "ed25519", Pub: envelope.B64.EncodeToString(pub)}
+	execPrivs.Store(ek.KeyID, priv)
+	return ek, priv
 }
 
 func csrFor(t *testing.T, k any) string {
@@ -71,7 +79,11 @@ func (r *rig) token(classes ...string) string {
 
 func (r *rig) request(tok string, ek payload.ExecutorKey) proto.EnrollRequest {
 	_, csr := fixture.NewCSR(r.t)
-	return proto.EnrollRequest{Token: tok, CSRPEM: csr, ExecutorKey: ek, OSFamily: "ubuntu", Hostname: "host1"}
+	req := proto.EnrollRequest{Token: tok, CSRPEM: csr, ExecutorKey: ek, OSFamily: "ubuntu", Hostname: "host1"}
+	if priv, ok := execPrivs.Load(ek.KeyID); ok {
+		req.ExecutorProof = fixture.EnrollProof(r.t, r.f.Installation, priv.(ed25519.PrivateKey), csr, tok)
+	}
+	return req
 }
 
 // sign imports the approved record as an approver would (mmp-approve sign-record, 7.4).
@@ -333,8 +345,20 @@ func TestEnrollWindowsES256(t *testing.T) {
 	ecdh, _ := k.PublicKey.ECDH()
 	id, _ := ids.P256KeyID(&k.PublicKey)
 	ek := payload.ExecutorKey{KeyID: id, Alg: "es256", Pub: envelope.B64.EncodeToString(ecdh.Bytes())}
-	req := r.request(r.token("lab"), ek)
+	tok := r.token("lab")
+	req := r.request(tok, ek)
 	req.OSFamily, req.Hostname = "windows", "WS2025-HOST"
+	// The ENROLL_PROOF signed with the es256 executor key, as the TPM key signs it (review finding #3).
+	blk, _ := pem.Decode([]byte(req.CSRPEM))
+	csr, err := enrollproof.ParseCSR(blk.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pe, _ := envelope.New(enrollproof.Type, 1, r.f.Installation, enrollproof.For(csr, tok))
+	if err := pe.SignES256(k); err != nil {
+		t.Fatal(err)
+	}
+	req.ExecutorProof, _ = pe.JSON()
 	er, err := r.svc.Enroll(r.ctx, req, "10.0.0.1")
 	if err != nil {
 		t.Fatal(err)
@@ -366,5 +390,76 @@ func TestEnrollWindowsES256(t *testing.T) {
 	var v map[string]any
 	if _, code, err := envelope.Verify(raw, r.f.Installation, map[string]envelope.Key{vk.ID: vk}, 1, &v); err != nil {
 		t.Fatalf("%s %v", code, err)
+	}
+}
+
+// TestEnrollProof (Common 10.1, security review finding #3): an executor key is accepted only with the executor's
+// ENROLL_PROOF over this CSR and token. The attack: a token holder who knows an enrolled device's executor public key
+// asks for a "re-enrollment" of it with a proof signed by a key of their own. Refused before the token is spent.
+func TestEnrollProof(t *testing.T) {
+	r := newRig(t)
+	var kid, pub, alg string
+	r.f.DB.QueryRow("SELECT executor_key_id, executor_pub, executor_alg FROM devices WHERE device_id = ?", r.f.DeviceID).Scan(&kid, &pub, &alg)
+	victim := payload.ExecutorKey{KeyID: kid, Alg: alg, Pub: pub}
+	_, attacker := execKey()
+	var tok string
+	spent := func() int {
+		var n int
+		r.f.DB.QueryRow("SELECT COUNT(*) FROM enrollment_tokens WHERE used_at IS NOT NULL").Scan(&n)
+		return n
+	}
+	before := spent() // the fixture's own enrollment
+	used := func() bool { return spent() > before }
+	refused := func(name string, req proto.EnrollRequest) {
+		t.Helper()
+		var se *enroll.SchemaError
+		if _, err := r.svc.Enroll(r.ctx, req, "10.0.0.9"); !errors.As(err, &se) {
+			t.Fatalf("%s: got %v, want a schema refusal", name, err)
+		}
+		if used() {
+			t.Fatalf("%s: token spent by a refused request", name)
+		}
+	}
+	// Each refused case on its own token (five failures burn a token, 5.1 step 2).
+	// No proof (a 0.15.0-alpha.1 agent).
+	tok = r.token("lab")
+	req := r.request(tok, victim)
+	req.ExecutorProof = nil
+	refused("no proof", req)
+	// The victim's key with the attacker's proof.
+	tok = r.token("lab")
+	req = r.request(tok, victim)
+	req.ExecutorProof = fixture.EnrollProof(t, r.f.Installation, attacker, req.CSRPEM, tok)
+	refused("attacker's proof for the victim's key", req)
+	// A real proof, but for another CSR, another token, another installation.
+	tok = r.token("lab")
+	req, other := r.request(tok, victim), r.request(tok, victim)
+	req.ExecutorProof = other.ExecutorProof
+	refused("proof for another CSR", req)
+	tok = r.token("lab")
+	req = r.request(tok, victim)
+	req.ExecutorProof = fixture.EnrollProof(t, r.f.Installation, r.f.ExecutorPriv, req.CSRPEM, tok+"x")
+	refused("proof for another token", req)
+	tok = r.token("lab")
+	req = r.request(tok, victim)
+	req.ExecutorProof = fixture.EnrollProof(t, ids.NewUUIDv7(), r.f.ExecutorPriv, req.CSRPEM, tok)
+	refused("proof for another installation", req)
+	// A server without its installation ID refuses everything.
+	tok = r.token("lab")
+	noInst := &enroll.Service{DB: r.f.DB, CA: r.svc.CA}
+	if _, err := noInst.Enroll(r.ctx, r.request(tok, victim), "10.0.0.9"); err == nil || used() {
+		t.Fatalf("no installation ID: %v", err)
+	}
+	// The device itself, with its own proof: accepted, the token spent once.
+	if _, err := r.svc.Enroll(r.ctx, r.request(tok, victim), "10.0.0.9"); err != nil {
+		t.Fatal(err)
+	}
+	if !used() {
+		t.Fatal("token not spent")
+	}
+	var audits int
+	r.f.DB.QueryRow("SELECT COUNT(*) FROM audit_log WHERE action = 'enroll.failed'").Scan(&audits)
+	if audits != 5 {
+		t.Fatalf("enroll.failed audit rows: %d, want 5", audits)
 	}
 }

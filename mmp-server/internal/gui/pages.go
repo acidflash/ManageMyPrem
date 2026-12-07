@@ -4,7 +4,6 @@
 package gui
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -19,10 +18,8 @@ import (
 	"time"
 
 	"mmp/common/approval"
-	"mmp/common/canon"
 	"mmp/common/payload"
 	"mmp/common/version"
-	"mmp/server/internal/approvals"
 	"mmp/server/internal/audit"
 	"mmp/server/internal/db"
 	"mmp/server/internal/devlist"
@@ -34,7 +31,6 @@ import (
 	"mmp/server/internal/rbac"
 	"mmp/server/internal/rollout"
 	"mmp/server/internal/settings"
-	"mmp/server/internal/standingstore"
 )
 
 func pretty(b []byte) string {
@@ -72,29 +68,6 @@ func (s *Server) count(ctx context.Context, q string, args ...any) int {
 	var n int
 	s.DB.QueryRowContext(ctx, q, args...).Scan(&n)
 	return n
-}
-
-type alertRow struct {
-	ID                                int64
-	Kind, Severity, Device, Ref, Data string
-	State, Created                    string
-}
-
-func (s *Server) alertRows(ctx context.Context, where string, limit int) []alertRow {
-	rows, err := s.DB.QueryContext(ctx, `SELECT a.alert_id, a.kind, a.severity, COALESCE(d.hostname_reported, COALESCE(a.device_id, '')), a.object_ref,
-		a.data, a.state, DATE_FORMAT(a.created_at, '%Y-%m-%d %H:%i UTC') FROM alerts a LEFT JOIN devices d ON d.device_id = a.device_id `+where+
-		` ORDER BY a.alert_id DESC LIMIT ?`, limit)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var out []alertRow
-	for rows.Next() {
-		var a alertRow
-		rows.Scan(&a.ID, &a.Kind, &a.Severity, &a.Device, &a.Ref, &a.Data, &a.State, &a.Created)
-		out = append(out, a)
-	}
-	return out
 }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -253,110 +226,6 @@ func (s *Server) groups(w http.ResponseWriter, r *http.Request) {
 
 // ---- jobs
 
-type jobRow struct {
-	ID, Device, Host, Task, State, Mode, Origin, CreatedBy string
-	CreatedByName                                          string // the user's display name for user:<id>, else CreatedBy
-	NotBefore                                              int64
-}
-
-func (s *Server) jobRows(ctx context.Context, where string, args []any, limit int) []jobRow {
-	rows, err := s.DB.QueryContext(ctx, `SELECT j.job_id, j.device_id, COALESCE(d.hostname_reported, ''), COALESCE(CONCAT(c.item_id, ' ', c.version), j.task_digest),
-		j.state, j.mode, j.origin, j.created_by, COALESCE(u.display_name, j.created_by), j.not_before FROM jobs j
-		LEFT JOIN devices d ON d.device_id = j.device_id LEFT JOIN catalog_items c ON c.digest = j.task_digest
-		LEFT JOIN users u ON j.created_by = CONCAT('user:', u.user_id) `+where+` ORDER BY j.created_at DESC LIMIT ?`, append(args, limit)...)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var out []jobRow
-	for rows.Next() {
-		var j jobRow
-		rows.Scan(&j.ID, &j.Device, &j.Host, &j.Task, &j.State, &j.Mode, &j.Origin, &j.CreatedBy, &j.CreatedByName, &j.NotBefore)
-		out = append(out, j)
-	}
-	return out
-}
-
-func (s *Server) jobList(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	where, args := []string{}, []any{}
-	if st := q.Get("state"); st != "" {
-		where, args = append(where, "j.state = ?"), append(args, st)
-	}
-	if dev := q.Get("device"); dev != "" {
-		id, err := logquery.ResolveDevice(r.Context(), s.DB, dev)
-		if err != nil {
-			s.fail(w, r, http.StatusBadRequest, err)
-			return
-		}
-		where, args = append(where, "j.device_id = ?"), append(args, id)
-	}
-	w2 := ""
-	if len(where) > 0 {
-		w2 = "WHERE " + strings.Join(where, " AND ")
-	}
-	s.render(w, r, "jobs", "Jobs", "jobs", map[string]any{"Jobs": s.jobRows(r.Context(), w2, args, 200), "State": q.Get("state"), "Device": q.Get("device")})
-}
-
-type resultView struct {
-	State, Run, Stdout, Stderr, Structured, Refusal string
-	Exit                                            *int64
-	Valid                                           bool
-}
-
-func (s *Server) job(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id := r.PathValue("id")
-	js := s.jobRows(ctx, "WHERE j.job_id = ?", []any{id}, 1)
-	if len(js) == 0 {
-		s.fail(w, r, http.StatusNotFound, errors.New("no such job"))
-		return
-	}
-	var cancelBy, params, batchID sql.NullString
-	var deliveries int
-	var env []byte
-	var outside bool
-	s.DB.QueryRowContext(ctx, "SELECT cancel_requested_by, params, delivery_count, batch_id, envelope, outside_window FROM jobs WHERE job_id = ?", id).
-		Scan(&cancelBy, &params, &deliveries, &batchID, &env, &outside)
-	// N297: where an approval-waiting or ready job stands against its device's maintenance windows.
-	winText := ""
-	if st := js[0].State; st == "awaiting_approval" || st == "ready" {
-		if ws, err := jobs.CheckWindow(ctx, s.DB, s.InstallationID, env, outside, s.now().Unix()); err == nil && ws.Applies {
-			winText = ws.String()
-		}
-	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT run_id, state, structured_valid, envelope FROM job_results WHERE job_id = ? ORDER BY received_at", id)
-	if err != nil {
-		s.fail(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	var results []resultView
-	for rows.Next() {
-		var run, st string
-		var valid sql.NullBool
-		var env []byte
-		rows.Scan(&run, &st, &valid, &env)
-		var p payload.Result
-		if db.PayloadOf(env, &p) != nil {
-			continue
-		}
-		rv := resultView{State: st, Run: run, Stdout: p.Stdout, Stderr: p.Stderr, Refusal: p.RefusalCode, Valid: valid.Bool}
-		if p.ExitCode != nil {
-			e := int64(*p.ExitCode)
-			rv.Exit = &e
-		}
-		if p.Structured != nil {
-			b, _ := canon.Marshal(p.Structured)
-			rv.Structured = pretty(b)
-		}
-		results = append(results, rv)
-	}
-	rows.Close()
-	s.render(w, r, "job", "Job "+shortID(id), "jobs", map[string]any{"Job": js[0], "Results": results, "Params": params.String,
-		"CancelBy": cancelBy.String, "Deliveries": deliveries, "Cancellable": !jobs.Terminal(js[0].State) && js[0].State != "cancel_pending",
-		"CanCancel": s.Signer != nil, "Batch": batchID.String, "Window": winText})
-}
-
 type taskOpt struct {
 	Digest, ID, Version, Risk, Name string
 	Params                          string
@@ -392,12 +261,6 @@ func (s *Server) activeTasks(ctx context.Context) []taskOpt {
 func (s *Server) activeStanding(ctx context.Context) []opsview.StandingRow {
 	rs, _ := (&opsview.Views{DB: s.DB, Now: s.Now}).Standing(ctx, "active")
 	return rs
-}
-
-func (s *Server) jobNew(w http.ResponseWriter, r *http.Request) {
-	devs, _ := devlist.List(r.Context(), s.DB, "active")
-	s.render(w, r, "jobnew", "New job", "jobs", map[string]any{"Tasks": s.activeTasks(r.Context()), "Devices": devs,
-		"Standing": s.activeStanding(r.Context()), "CanCreate": s.Signer != nil, "Device": r.URL.Query().Get("device")})
 }
 
 // params reads "name=value" lines into the task's typed parameters (as mmp-admin --param).
@@ -446,28 +309,29 @@ func (s *Server) jobCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	validity, _ := strconv.ParseInt(r.PostFormValue("validity"), 10, 64)
-	var notBefore int64
-	if nb := strings.TrimSpace(r.PostFormValue("not_before")); nb != "" {
-		t, err := time.Parse("2006-01-02T15:04", nb)
-		if err != nil {
-			s.fail(w, r, http.StatusBadRequest, errors.New("not before: YYYY-MM-DDTHH:MM (UTC)"))
-			return
-		}
-		notBefore = t.Unix()
+	notBefore, err := formTime(r, "not_before")
+	if err != nil {
+		s.fail(w, r, http.StatusBadRequest, err)
+		return
+	}
+	label, err := jobs.CleanLabel(r.PostFormValue("label"))
+	if err != nil {
+		s.fail(w, r, http.StatusBadRequest, err)
+		return
 	}
 	c := &jobs.Creator{DB: s.DB, Signer: s.Signer, InstallationID: s.InstallationID, Now: s.Now}
 	if c.Now == nil {
 		c.Now = time.Now
 	}
 	rq := jobs.Request{TaskDigest: r.PostFormValue("task"), Params: p, NotBefore: notBefore, ValidityS: validity, CreatedBy: actor(r),
-		OutsideWindow: r.PostFormValue("outside_window") == "on", StandingID: r.PostFormValue("standing")}
+		OutsideWindow: r.PostFormValue("outside_window") == "on", StandingID: r.PostFormValue("standing"), Label: label}
 	if len(devs) > 1 {
 		b, err := c.CreateBatch(ctx, jobs.BatchRequest{Request: rq, DeviceIDs: devs})
 		if err != nil {
 			s.fail(w, r, http.StatusBadRequest, err)
 			return
 		}
-		done(w, r, "/approvals/"+b.ID, fmt.Sprintf("batch of %d jobs created, waiting for approval", b.Count))
+		done(w, r, "/batches/"+b.ID, fmt.Sprintf("batch of %d jobs created, waiting for approval", b.Count)) // N382: its own page
 		return
 	}
 	rq.DeviceID = devs[0]
@@ -485,8 +349,12 @@ func (s *Server) jobCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	back := "/jobs/" + id
+	if r.PostFormValue("back") == "approvals" { // N382: cancelled from the approval request
+		back = "/approvals"
+	}
 	// N301: a cancel is a step-up action in the GUI (a sign-in within 5 minutes); the cancel itself is audited.
-	if !s.stepUp(w, r, "/jobs/"+id) {
+	if !s.stepUp(w, r, back) {
 		return
 	}
 	c := &jobs.Canceller{DB: s.DB, Signer: s.Signer, InstallationID: s.InstallationID, Now: s.Now}
@@ -503,20 +371,26 @@ func (s *Server) jobCancel(w http.ResponseWriter, r *http.Request) {
 	if o.Note != "" {
 		msg = "unchanged: " + o.Note
 	}
-	done(w, r, "/jobs/"+id, msg)
+	if back == "/approvals" {
+		msg = "job " + msg
+	}
+	done(w, r, back, msg)
 }
 
 // batchCancel cancels every job of a batch (N301; mmp-admin batch cancel, N296): step-up, audited (batch.cancel and
-// one job.state per job). back is the job page it came from.
+// one job.state per job). It goes back to where it came from: the batch page, a job page or the Approvals page.
 func (s *Server) batchCancel(w http.ResponseWriter, r *http.Request) {
 	if s.Signer == nil {
 		s.fail(w, r, http.StatusServiceUnavailable, errors.New("this server process has no job key (config keys.job)"))
 		return
 	}
 	id := r.PathValue("id")
-	back := "/jobs"
+	back := "/batches/" + id // N382: the batch has a page of its own
 	if j := r.PostFormValue("job"); ids.ValidUUIDv7(j) {
 		back = "/jobs/" + j
+	}
+	if r.PostFormValue("back") == "approvals" {
+		back = "/approvals"
 	}
 	if !s.stepUp(w, r, back) {
 		return
@@ -543,28 +417,6 @@ func (s *Server) batchCancel(w http.ResponseWriter, r *http.Request) {
 
 // ---- approvals
 
-func (s *Server) approvalList(w http.ResponseWriter, r *http.Request) {
-	l, err := s.Approvals.List(r.Context())
-	if err != nil {
-		s.fail(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	type row struct {
-		approvals.Request
-		By string // display name of a user:<id> requester
-	}
-	names := s.userNames(r.Context())
-	var out []row
-	for _, x := range l {
-		by := x.CreatedBy
-		if n, ok := names[x.CreatedBy]; ok {
-			by = n
-		}
-		out = append(out, row{x, by})
-	}
-	s.render(w, r, "approvals", "Approvals", "approvals", out)
-}
-
 func (s *Server) approvalReview(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	v, err := s.verified(r, id)
@@ -589,7 +441,9 @@ func (s *Server) approvalReview(w http.ResponseWriter, r *http.Request) {
 			wins = append(wins, fmt.Sprintf("%sjob %s: %s", mark, ws.JobID, ws))
 		}
 	}
+	label, labelBy := s.requestLabel(r.Context(), id)
 	s.render(w, r, "review", "Review "+shortID(id), "approvals", map[string]any{"ID": id, "Kind": kind, "Text": v.Render(s.now().Unix()), "Windows": wins,
+		"Label": label, "LabelBy": labelBy, "NoCancel": s.noCancel(r, ""),
 		"Browser": browserAllowed(v, kind, origin), "Origin": origin, "Policy": v.Policy.PolicyVersion, "Mode": v.Policy.Mode,
 		"HasRole": v.HasRole(session(r).UserID, role), "Role": role})
 }
@@ -611,26 +465,6 @@ func (s *Server) userNames(ctx context.Context) map[string]string {
 }
 
 // ---- rollouts
-
-func (s *Server) rolloutList(w http.ResponseWriter, r *http.Request) {
-	l, err := rollout.List(r.Context(), s.DB)
-	if err != nil {
-		s.fail(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	s.render(w, r, "rollouts", "Rollouts", "rollouts", l)
-}
-
-func (s *Server) rolloutShow(w http.ResponseWriter, r *http.Request) {
-	v, err := rollout.Show(r.Context(), s.DB, r.PathValue("id"))
-	if err != nil {
-		s.fail(w, r, http.StatusNotFound, err)
-		return
-	}
-	var b bytes.Buffer
-	v.Text(&b)
-	s.render(w, r, "rollout", "Rollout "+v.Name, "rollouts", map[string]any{"V": v, "Text": b.String()})
-}
 
 func (s *Server) rolloutNew(w http.ResponseWriter, r *http.Request) {
 	devs, _ := devlist.List(r.Context(), s.DB, "active")
@@ -733,81 +567,7 @@ func (s *Server) rolloutAction(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) views() *opsview.Views { return &opsview.Views{DB: s.DB, Now: s.Now} }
 
-func (s *Server) schedules(w http.ResponseWriter, r *http.Request) {
-	l, err := s.views().Schedules(r.Context())
-	if err != nil {
-		s.fail(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	s.render(w, r, "schedules", "Schedules", "schedules", l)
-}
-
-func (s *Server) schedule(w http.ResponseWriter, r *http.Request) {
-	v, err := s.views().ScheduleShow(r.Context(), r.PathValue("id"))
-	if err != nil {
-		s.fail(w, r, http.StatusNotFound, err)
-		return
-	}
-	pb, _ := json.Marshal(v.Params)
-	s.render(w, r, "schedule", "Schedule "+v.Name, "schedules", map[string]any{"V": v, "Params": string(pb)})
-}
-
-func (s *Server) standingList(w http.ResponseWriter, r *http.Request) {
-	l, err := s.views().Standing(r.Context(), r.URL.Query().Get("state"))
-	if err != nil {
-		s.fail(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	s.render(w, r, "standinglist", "Standing approvals", "standing", map[string]any{"Rows": l, "State": r.URL.Query().Get("state")})
-}
-
-func (s *Server) standing(w http.ResponseWriter, r *http.Request) {
-	v, err := s.views().StandingShow(r.Context(), r.PathValue("id"))
-	if errors.Is(err, standingstore.ErrNotFound) {
-		s.fail(w, r, http.StatusNotFound, err)
-		return
-	}
-	if err != nil {
-		s.fail(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	type task struct{ ID, Digests, Constraints string }
-	var ts []task
-	for _, t := range v.TaskList {
-		c, _ := json.Marshal(t.ParamConstraints)
-		d := "every version"
-		if len(t.TaskDigests) > 0 {
-			d = strings.Join(t.TaskDigests, ", ")
-		}
-		ts = append(ts, task{t.TaskID, d, string(c)})
-	}
-	s.render(w, r, "standing", "Standing approval", "standing", map[string]any{"V": v, "Tasks": ts})
-}
-
 // ---- catalog and trust
-
-type catRow struct {
-	Digest, Kind, ID, Version, Risk string
-	Active                          bool
-	Gen                             int64
-}
-
-func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.DB.QueryContext(r.Context(), `SELECT c.digest, c.kind, c.item_id, c.version, c.effective_risk, a.digest IS NOT NULL, c.first_generation
-		FROM catalog_items c LEFT JOIN catalog_active a ON a.digest = c.digest AND a.generation = (SELECT MAX(generation) FROM catalog_active) ORDER BY a.digest IS NULL, c.kind DESC, c.item_id, c.version`)
-	if err != nil {
-		s.fail(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	defer rows.Close()
-	var out []catRow
-	for rows.Next() {
-		var c catRow
-		rows.Scan(&c.Digest, &c.Kind, &c.ID, &c.Version, &c.Risk, &c.Active, &c.Gen)
-		out = append(out, c)
-	}
-	s.render(w, r, "catalog", "Catalog", "catalog", out)
-}
 
 func (s *Server) catalogItem(w http.ResponseWriter, r *http.Request) {
 	var c catRow
@@ -819,6 +579,7 @@ func (s *Server) catalogItem(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusNotFound, errors.New("no such catalog item"))
 		return
 	}
+	c.Name = s.taskName(r.Context(), c.Digest).Name
 	var body string
 	var pl map[string]any
 	if db.PayloadOf(env, &pl) == nil {
@@ -828,7 +589,9 @@ func (s *Server) catalogItem(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	mb, _ := json.MarshalIndent(pl, "", "  ")
-	s.render(w, r, "catalogitem", c.ID+" "+c.Version, "catalog", map[string]any{"C": c, "Manifest": string(mb), "Body": body})
+	script := c.Kind == "TASK" && pl["kind"] == "script"
+	s.render(w, r, "catalogitem", c.ID+" "+c.Version, "catalog", map[string]any{"C": c, "Manifest": string(mb), "Body": body,
+		"CanCopy": script, "CanActivate": c.Kind == "TASK" && !c.Active})
 }
 
 type trustRow struct {
@@ -975,36 +738,6 @@ func (s *Server) alertAck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	done(w, r, "/alerts", fmt.Sprintf("alert %d acknowledged", id))
-}
-
-type auditRow struct {
-	Seq                    int64
-	TS, Actor, Action, Ref string
-	Data                   string
-}
-
-func (s *Server) audit(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	where, args := []string{"1 = 1"}, []any{}
-	for _, f := range []struct{ col, val string }{{"actor", q.Get("actor")}, {"action", q.Get("action")}, {"object_ref", q.Get("ref")}} {
-		if f.val != "" {
-			where, args = append(where, f.col+" LIKE CONCAT(?, '%')"), append(args, f.val)
-		}
-	}
-	rows, err := s.DB.QueryContext(r.Context(), `SELECT seq, DATE_FORMAT(ts, '%Y-%m-%d %H:%i:%s UTC'), actor, action, object_ref, data FROM audit_log
-		WHERE `+strings.Join(where, " AND ")+` ORDER BY seq DESC LIMIT 300`, args...)
-	if err != nil {
-		s.fail(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	defer rows.Close()
-	var out []auditRow
-	for rows.Next() {
-		var a auditRow
-		rows.Scan(&a.Seq, &a.TS, &a.Actor, &a.Action, &a.Ref, &a.Data)
-		out = append(out, a)
-	}
-	s.render(w, r, "audit", "Audit log", "audit", map[string]any{"Rows": out, "Q": map[string]string{"actor": q.Get("actor"), "action": q.Get("action"), "ref": q.Get("ref")}})
 }
 
 // ---- enrollment

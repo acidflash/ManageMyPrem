@@ -1,6 +1,7 @@
 {{define "content"}}<h1>Alerts</h1>
-<form class="filters" method="get" action="/alerts"><label>State <select name="state"><option value="">all</option>{{range $s := (list "open" "acknowledged" "resolved")}}<option{{if eq $s $.Data.State}} selected{{end}}>{{$s}}</option>{{end}}</select></label><button class="quiet" type="submit">Filter</button></form>
-<table><tr><th>#</th><th>Kind</th><th>Severity</th><th>Device</th><th>Object</th><th>Data</th><th>State</th><th>Created</th><th></th></tr>
-{{range .Data.Alerts}}<tr><td>{{.ID}}</td><td>{{.Kind}}</td><td class="sev-{{.Severity}}">{{.Severity}}</td><td>{{.Device}}</td><td class="mono">{{.Ref}}</td><td class="mono">{{.Data}}</td><td>{{.State}}</td><td>{{.Created}}</td>
+<div class="chips">{{range $s := (list "" "open" "acknowledged" "resolved")}}<a class="chip{{if eq $s $.Data.State}} on{{end}}" href="/alerts{{if $s}}?state={{$s}}{{end}}">{{if $s}}{{phrase $s}}{{else}}All{{end}}</a>{{end}}</div>
+<div class="scroll"><table><thead><tr><th>Alert</th><th>Severity</th><th>Device</th><th>About</th><th>Details</th><th>State</th><th>Raised</th><th>#</th><th></th></tr></thead><tbody>
+{{range .Data.Alerts}}<tr><td><span class="strong">{{phrase .Kind}}</span><div class="sub mono">{{.Kind}}</div></td><td>{{template "pill" .Severity}}</td><td>{{if .DeviceID}}<a href="/devices/{{.DeviceID}}">{{.Device}}</a>{{else}}–{{end}}</td>
+<td>{{if .RefHref}}<a href="{{.RefHref}}">{{.RefName}}</a>{{else if .RefName}}{{.RefName}}{{else if .Ref}}<span class="mono">{{.Ref}}</span>{{else}}–{{end}}</td><td class="mono">{{.Data}}</td><td>{{template "pill" .State}}</td><td class="nowrap">{{tss .Created}}</td><td>{{.ID}}</td>
 <td>{{if eq .State "open"}}{{if index $.Can "manage-devices"}}<form method="post" action="/alerts/{{.ID}}/ack" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="quiet" type="submit">Acknowledge</button></form>{{end}}{{end}}</td></tr>
-{{else}}<tr><td colspan="9" class="muted">none</td></tr>{{end}}</table>{{end}}
+{{else}}<tr><td colspan="9" class="muted">none</td></tr>{{end}}</tbody></table></div>{{end}}

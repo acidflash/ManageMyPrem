@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"mmp/common/canon"
+	"mmp/common/enrollproof"
 	"mmp/common/envelope"
 	"mmp/common/ids"
 	"mmp/common/payload"
@@ -55,6 +56,8 @@ type Service struct {
 	DB  *sql.DB
 	CA  *ca.Authority
 	Now func() time.Time
+	// InstallationID binds the executor's ENROLL_PROOF (Common 10.1, review finding #3); Enroll needs it.
+	InstallationID string
 
 	mu       sync.Mutex
 	failures map[string]int // source IP → failed attempts (T28)
@@ -324,8 +327,17 @@ func (s *Service) Enroll(ctx context.Context, r proto.EnrollRequest, ip string) 
 	if k.Alg != "ed25519" && k.Alg != "es256" {
 		return fail(&SchemaError{"executor_key.alg must be ed25519 or es256 (D3)"})
 	}
-	if key, ok := policy.KeyFor(k.KeyID, k.Alg, k.Pub); !ok || keyID(key) != k.KeyID {
+	key, ok := policy.KeyFor(k.KeyID, k.Alg, k.Pub)
+	if !ok || keyID(key) != k.KeyID {
 		return fail(&SchemaError{"executor_key: key_id doesn't match the public key and alg"})
+	}
+	// Review finding #3: the requester must hold the executor key. Checked before the token is spent, so a client
+	// without a valid proof doesn't burn it; a failure counts like a bad token (T28).
+	if s.InstallationID == "" {
+		return nil, errors.New("enroll: no installation ID configured")
+	}
+	if code, err := enrollproof.Verify(r.ExecutorProof, s.InstallationID, key, csr, r.Token); code != refusal.OK {
+		return fail(&SchemaError{"executor_proof: " + string(code) + ": " + err.Error()})
 	}
 	id, secret := ids.NewUUIDv7(), randomToken()
 	now := s.now()

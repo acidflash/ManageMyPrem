@@ -1,24 +1,47 @@
-{{define "content"}}{{$j := .Data.Job}}<h1>Job <span class="mono">{{$j.ID}}</span></h1>
+{{define "content"}}{{$j := .Data.Job}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/jobs">Jobs</a>{{if $j.PartOfHref}} › <a href="{{$j.PartOfHref}}">{{$j.PartOf}}</a>{{if $j.PartOfSub}} › {{$j.PartOfSub}}{{end}}{{end}} › {{$j.Host}}</nav>
 <div id="job"{{if .Data.Cancellable}} hx-get="/jobs/{{$j.ID}}" hx-trigger="every 5s" hx-select="#job" hx-target="#job" hx-swap="outerHTML"{{end}}>
-<table>
-<tr><th>Device</th><td><a href="/devices/{{$j.Device}}">{{$j.Host}}</a> <span class="mono muted">{{$j.Device}}</span></td><th>State</th><td class="state-{{$j.State}}">{{$j.State}}</td></tr>
-<tr><th>Task</th><td>{{$j.Task}}</td><th>Mode</th><td>{{$j.Mode}}</td></tr>
-<tr><th>Origin</th><td>{{$j.Origin}}</td><th>Created by</th><td title="{{$j.CreatedBy}}">{{$j.CreatedByName}}</td></tr>
-<tr><th>Not before</th><td>{{ts $j.NotBefore}}</td><th>Deliveries</th><td>{{.Data.Deliveries}}</td></tr>
-<tr><th>Parameters</th><td class="mono" colspan="3">{{.Data.Params}}</td></tr>
-</table>
-{{if .Data.CancelBy}}<div class="note">{{if eq $j.State "cancelled"}}Cancelled by {{.Data.CancelBy}}.{{else if eq $j.State "cancel_pending"}}Cancel requested by {{.Data.CancelBy}}: CANCEL sent, waiting for the device.{{else}}Cancel requested by {{.Data.CancelBy}} came too late: the job had already started.{{end}}</div>{{end}}
-{{if and .Data.Cancellable .Can.run}}{{if .Data.CanCancel}}<form method="post" action="/jobs/{{$j.ID}}/cancel" class="filters" data-confirm="Cancel this job?"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label>Reason (audited) <input type="text" name="reason" maxlength="200"></label><button class="danger" type="submit">Cancel job</button></form>
-{{if .Data.Batch}}<form method="post" action="/batches/{{.Data.Batch}}/cancel" class="filters" data-confirm="Cancel every job of batch {{.Data.Batch}}?"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="job" value="{{$j.ID}}">
-<label>Batch <span class="mono">{{.Data.Batch}}</span>, reason (audited) <input type="text" name="reason" maxlength="200"></label><button class="danger" type="submit">Cancel the whole batch</button></form>{{end}}
-<p class="muted">Cancelling asks you to confirm it's you if your sign-in is older than 5 minutes.</p>{{end}}{{end}}
+<div class="titlebar"><h1>{{$j.Title}}</h1>{{template "pill" $j.State}}{{if $j.Label}}<span class="unsigned">Label by {{$j.CreatedByName}} · not signed</span>{{end}}</div>
+<p class="sub">{{if $j.Label}}{{$j.TaskName}} on {{$j.Host}} · {{end}}Job {{template "id" $j.ID}}</p>
+{{if $j.Why}}<div class="outcome tone-{{tone $j.State}}"><strong>{{phrase $j.State}}.</strong> {{$j.Why}}{{range .Data.Results}}{{if .Reboot}} · The device needs a restart.{{end}}{{end}}</div>{{else}}{{range .Data.Results}}{{if or .Summary .Reboot}}<div class="outcome tone-{{tone $j.State}}"><strong>{{phrase $j.State}}.</strong> {{.Summary}}{{if .Reboot}} · The device needs a restart.{{end}}</div>{{end}}{{end}}{{end}}
+{{if .Data.CancelBy}}<div class="note">{{if eq $j.State "cancelled"}}Cancelled by <span title="{{.Data.CancelByRaw}}">{{.Data.CancelBy}}</span>.{{else if eq $j.State "cancel_pending"}}Cancel requested by <span title="{{.Data.CancelByRaw}}">{{.Data.CancelBy}}</span>: CANCEL sent, waiting for the device.{{else}}Cancel requested by <span title="{{.Data.CancelByRaw}}">{{.Data.CancelBy}}</span> came too late: the job had already started.{{end}}</div>{{end}}
+<ol class="steps" aria-label="Progress">{{range .Data.Steps}}<li class="{{.Tone}}"><strong>{{.Name}}</strong>{{if .At}}<div>{{ts .At}}</div>{{end}}{{if .Note}}<div class="sub">{{.Note}}</div>{{end}}</li>{{end}}</ol>
+<div class="cols">
+<section class="main">
+<h2>Result</h2>
+{{range .Data.Results}}<h3>{{template "pill" .State}}{{if .Exit}} exit code {{.Exit}}{{end}}{{if .Refusal}} {{refusal .Refusal}}{{end}}</h3>
+{{if .Summary}}<p>{{.Summary}}</p>{{end}}
+{{if .Updates}}<div class="scroll"><table><thead><tr><th>Update</th><th>KB</th><th>Severity</th><th>Result</th></tr></thead><tbody>
+{{range .Updates}}<tr><td>{{.Title}}</td><td class="mono">{{.KB}}</td><td>{{.Severity}}</td><td>{{.Result}}</td></tr>{{end}}</tbody></table></div>{{end}}
+{{if .Stdout}}<p class="muted">Output</p><pre>{{.Stdout}}</pre>{{end}}
+{{if .Stderr}}<p class="muted">Error output</p><pre>{{.Stderr}}</pre>{{end}}
+{{if .Structured}}<details class="tech"><summary>Structured result{{if not .Valid}} (not valid for this task's result type){{end}}</summary><pre>{{.Structured}}</pre></details>{{end}}
+{{else}}<p class="muted">No result yet.</p>{{end}}
 {{if .Data.Window}}<div class="note">Maintenance window: {{.Data.Window}}</div>{{end}}
-{{if eq $j.State "awaiting_approval"}}<p><a href="/approvals/{{$j.ID}}">Review the approval request</a></p>{{end}}
-<h2>Results</h2>
-{{range .Data.Results}}<h3 class="state-{{.State}}">RESULT {{.State}} <span class="muted mono">run {{.Run}}</span>{{if .Exit}} · exit {{.Exit}}{{end}}{{if .Refusal}} · refusal {{.Refusal}}{{end}}</h3>
-{{if .Stdout}}<p class="muted">stdout</p><pre>{{.Stdout}}</pre>{{end}}
-{{if .Stderr}}<p class="muted">stderr</p><pre>{{.Stderr}}</pre>{{end}}
-{{if .Structured}}<p class="muted">structured (valid {{.Valid}})</p><pre>{{.Structured}}</pre>{{end}}
-{{else}}<p class="muted">none yet</p>{{end}}
+{{if eq $j.State "awaiting_approval"}}{{if .Can.approve}}<p><a class="button" href="/approvals/{{if .Data.Batch}}{{.Data.Batch}}{{else}}{{$j.ID}}{{end}}">Review the approval request</a></p>{{end}}{{end}}
+<h2>Cancel</h2>
+{{if .Data.NoCancel}}<p class="muted">{{.Data.NoCancel}}</p>{{else}}
+<form method="post" action="/jobs/{{$j.ID}}/cancel" class="filters" data-confirm="Cancel this job?"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Reason (audited) <input type="text" name="reason" maxlength="200"></label><button class="danger" type="submit">Cancel job</button></form>
+{{if .Data.Batch}}<form method="post" action="/batches/{{.Data.Batch}}/cancel" class="filters" data-confirm="Cancel every job of this batch?"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="job" value="{{$j.ID}}">
+<label>Reason for the whole batch (audited) <input type="text" name="reason" maxlength="200"></label><button class="danger" type="submit">Cancel the whole batch</button></form>
+<p class="muted"><a href="/batches/{{.Data.Batch}}">The batch and its jobs</a></p>{{end}}
+<p class="muted">Cancelling asks you to confirm it's you if your sign-in is older than 5 minutes.</p>{{end}}
+<details class="tech"><summary>Technical details (IDs and digests)</summary>
+<dl class="facts">{{range .Data.Tech}}<dt>{{.K}}</dt><dd><span class="mono">{{.V}}</span> <button type="button" class="copy" data-copy="{{.V}}" aria-label="Copy {{.K}}">Copy</button></dd>{{end}}
+<dt>Deliveries</dt><dd>{{.Data.Deliveries}}</dd><dt>Mode</dt><dd>{{$j.Mode}}</dd></dl></details>
+</section>
+<aside class="aside">
+<h2>About this job</h2>
+<dl class="facts">
+<dt>Device</dt><dd><a href="/devices/{{$j.Device}}">{{$j.Host}}</a><div class="sub">{{$j.OS}}</div></dd>
+<dt>Task</dt><dd>{{$j.TaskName}}<div class="sub"><span class="mono">{{$j.Task}}</span> · risk: {{$j.Risk}}</div></dd>
+<dt>Parameters</dt><dd>{{range .Data.Params}}<div><span class="mono">{{.K}}</span> = {{.V}}</div>{{else}}<span class="muted">none</span>{{end}}</dd>
+<dt>Part of</dt><dd>{{if $j.PartOfHref}}<a href="{{$j.PartOfHref}}">{{$j.PartOf}}</a>{{else}}{{$j.PartOf}}{{end}}{{if $j.PartOfSub}}<div class="sub">{{$j.PartOfSub}}</div>{{end}}</dd>
+<dt>Created by</dt><dd><span title="{{$j.CreatedBy}}">{{$j.CreatedByName}}</span><div class="sub">{{ts $j.CreatedAt}}</div></dd>
+<dt>Approved by</dt><dd>{{range .Data.Approvals}}<div>{{.User}} <span class="sub">{{ts .At}}</span></div>{{else}}{{if $j.Standing}}Standing approval: <a href="/standing/{{$j.StandingID}}">{{$j.Standing}}</a>{{else if eq $j.State "awaiting_approval"}}<span class="muted">nobody yet</span>{{else}}<span class="muted">no approval needed</span>{{end}}{{end}}</dd>
+<dt>Allowed to start</dt><dd>{{ts $j.NotBefore}} – {{ts $j.NotAfter}}{{if .Data.Outside}}<div class="sub">May start outside the maintenance windows</div>{{end}}</dd>
+</dl>
+<div class="btnrow"><a class="chip" href="/jobs?device={{$j.Device}}">All jobs on {{$j.Host}}</a><a class="chip" href="/logs?device={{$j.Device}}">Logs of {{$j.Host}}</a></div>
+</aside>
+</div>
 </div>{{end}}

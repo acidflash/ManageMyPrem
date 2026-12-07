@@ -741,6 +741,16 @@ bad("STATUS queued_jobs 1,001 ids", "STATUS",
 bad("STATUS queued_jobs truncated with fewer than 1,000 ids", "STATUS",
     mut(STATUS, "/queued_jobs", {"count": 5, "ids": [U(100)], "truncated": True}), "/queued_jobs/truncated")
 
+# ENROLL_PROOF (Common 10.1; security review of 0.15.0-alpha.1, finding #3): the executor binds its key to the CSR and token
+EP = {"csr_spki_sha256": D("a"), "token_sha256": D("b")}
+ok("ENROLL_PROOF valid", "ENROLL_PROOF", EP)
+bad("ENROLL_PROOF missing csr_spki_sha256", "ENROLL_PROOF", mut(EP, "/csr_spki_sha256"), "/csr_spki_sha256")
+bad("ENROLL_PROOF missing token_sha256", "ENROLL_PROOF", mut(EP, "/token_sha256"), "/token_sha256")
+bad("ENROLL_PROOF token_sha256 upper-case hex", "ENROLL_PROOF", mut(EP, "/token_sha256", "sha256:" + "B" * 64), "/token_sha256")
+bad("ENROLL_PROOF csr_spki_sha256 without prefix", "ENROLL_PROOF", mut(EP, "/csr_spki_sha256", "a" * 64), "/csr_spki_sha256")
+bad("ENROLL_PROOF unknown member (no executor key or hostname in the proof)", "ENROLL_PROOF", mut(EP, "/hostname", "h"), "/hostname")
+bad("ENROLL_PROOF not an object", "ENROLL_PROOF", [EP], "")
+
 # built-in structured results (5.14)
 ok("structured health.collect valid", "structured/health.collect", SAMPLE)
 bad("structured health.collect with both load and cpu_percent", "structured/health.collect", dict(SAMPLE, cpu_percent=1), "/cpu_percent")

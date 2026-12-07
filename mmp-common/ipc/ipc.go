@@ -34,6 +34,9 @@ const (
 	// OpExecutorKey returns the executor's public key (payload.ExecutorKey) for enrollment (LLD Client 3); unlike
 	// status it works before a DEVICE_RECORD is installed. Slice 5.
 	OpExecutorKey = "executor_key"
+	// OpEnrollProof asks the executor for an ENROLL_PROOF (Common 10.1, security review finding #3): its signature
+	// over the agent CSR's public key and the enrollment token, sent with the enrollment request.
+	OpEnrollProof = "enroll_proof"
 	// Artifact download on Windows (LLD Client 4.4, R40): the executor authorizes the exact URL first, then takes the
 	// agent's file over. Slice 7.
 	OpAuthorizeArtifact = "authorize_artifact"
@@ -63,6 +66,17 @@ type AgentKeyDeleteReq struct {
 // created in the TPM). Empty: the last one the agent gave, else software.
 type StatusReq struct {
 	AgentKey string `json:"agent_key,omitempty"`
+}
+
+// EnrollProofReq is enroll_proof's body: the agent's CSR (DER, base64url) and the token as it will be sent.
+type EnrollProofReq struct {
+	CSR   string `json:"csr"`
+	Token string `json:"token"`
+}
+
+// EnrollProofResp carries the signed ENROLL_PROOF envelope.
+type EnrollProofResp struct {
+	Envelope json.RawMessage `json:"envelope"`
 }
 
 // AuthorizeArtifactReq asks whether the agent may download url for job_id (LLD Client 4.4 step 2).

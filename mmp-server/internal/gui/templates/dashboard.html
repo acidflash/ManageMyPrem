@@ -1,21 +1,19 @@
-{{define "content"}}<h1>Dashboard</h1>
+{{define "content"}}<h1>Overview</h1>
 <div id="dash" hx-get="/" hx-trigger="every 30s" hx-select="#dash" hx-target="#dash" hx-swap="outerHTML">
 <div class="cards">
-  {{range .Data.Devices}}<a class="card" href="/devices?state={{.Key}}"><div class="n">{{.Value}}</div><div class="l">devices {{.Key}}</div></a>{{else}}<div class="card"><div class="n">0</div><div class="l">devices</div></div>{{end}}
-  {{if index .Can "manage-devices"}}<a class="card" href="/enrollment">{{else}}<div class="card">{{end}}<div class="n">{{.Data.Enrollments}}</div><div class="l">pending enrollments</div>{{if index .Can "manage-devices"}}</a>{{else}}</div>{{end}}
   {{if .Can.approve}}<a class="card" href="/approvals">{{else}}<div class="card">{{end}}<div class="n">{{.Data.Approvals}}</div><div class="l">pending approvals</div>{{if .Can.approve}}</a>{{else}}</div>{{end}}
-  <a class="card" href="/rollouts"><div class="n">{{.Data.Rollouts}}</div><div class="l">active rollouts</div></a>
+  {{if index .Can "manage-devices"}}<a class="card" href="/enrollment">{{else}}<div class="card">{{end}}<div class="n">{{.Data.Enrollments}}</div><div class="l">pending enrollments</div>{{if index .Can "manage-devices"}}</a>{{else}}</div>{{end}}
   <a class="card" href="/alerts?state=open"><div class="n">{{.Data.OpenAlerts}}</div><div class="l">open alerts</div></a>
+  <a class="card" href="/rollouts"><div class="n">{{.Data.Rollouts}}</div><div class="l">active rollouts</div></a>
+  {{range .Data.Devices}}<a class="card" href="/devices?state={{.Key}}"><div class="n">{{.Value}}</div><div class="l">devices {{lower (phrase .Key)}}</div></a>{{else}}<div class="card"><div class="n">0</div><div class="l">devices</div></div>{{end}}
 </div>
 <p class="muted">Client versions: {{range .Data.Clients}}<span class="mono">{{.Key}}</span> × {{.Value}} &nbsp; {{end}}</p>
 <h2>Open alerts</h2>
-<table><tr><th>#</th><th>Kind</th><th>Severity</th><th>Device</th><th>Object</th><th>Created</th></tr>
-{{range .Data.Alerts}}<tr><td>{{.ID}}</td><td>{{.Kind}}</td><td class="sev-{{.Severity}}">{{.Severity}}</td><td>{{.Device}}</td><td class="mono">{{.Ref}}</td><td>{{.Created}}</td></tr>
-{{else}}<tr><td colspan="6" class="muted">none</td></tr>{{end}}</table>
+{{template "alerttable" .Data.Alerts}}
 <h2>Recent jobs</h2>
 {{template "jobtable" .Data.Jobs}}
 </div>{{end}}
-{{define "jobtable"}}<table><tr><th>Job</th><th>Device</th><th>Task</th><th>State</th><th>Mode</th><th>Origin</th><th>Not before</th><th>Created by</th></tr>
-{{range .}}<tr><td class="mono"><a href="/jobs/{{.ID}}">{{short .ID}}</a></td><td><a href="/devices/{{.Device}}">{{.Host}}</a></td><td>{{.Task}}</td>
-<td class="state-{{.State}}">{{.State}}</td><td>{{.Mode}}</td><td>{{.Origin}}</td><td>{{ts .NotBefore}}</td><td title="{{.CreatedBy}}">{{.CreatedByName}}</td></tr>
-{{else}}<tr><td colspan="8" class="muted">none</td></tr>{{end}}</table>{{end}}
+{{define "alerttable"}}<div class="scroll"><table><thead><tr><th>Alert</th><th>Severity</th><th>Device</th><th>About</th><th>Raised</th><th>#</th></tr></thead><tbody>
+{{range .}}<tr><td><span class="strong">{{phrase .Kind}}</span><div class="sub mono">{{.Kind}}</div></td><td>{{template "pill" .Severity}}</td><td>{{if .DeviceID}}<a href="/devices/{{.DeviceID}}">{{.Device}}</a>{{else}}–{{end}}</td>
+<td>{{if .RefHref}}<a href="{{.RefHref}}">{{.RefName}}</a>{{else if .RefName}}{{.RefName}}{{else if .Ref}}<span class="mono">{{.Ref}}</span>{{else}}–{{end}}</td><td class="nowrap">{{tss .Created}}</td><td>{{.ID}}</td></tr>
+{{else}}<tr><td colspan="6" class="muted">none</td></tr>{{end}}</tbody></table></div>{{end}}

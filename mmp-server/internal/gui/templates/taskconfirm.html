@@ -1,0 +1,45 @@
+{{define "content"}}{{$t := .Data.T}}{{$d := .Data.D}}{{$r := .Data.Report}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/catalog">Catalog</a> › <a href="/catalog/drafts/{{$d.ID}}">Task draft</a> › Signing request</nav>
+<div class="titlebar"><h1>Create the signing request for {{$d.Title}} {{$t.Version}}</h1></div>
+<p class="muted">This is what the request asks the catalog signers to sign. They see the same, verified on their own workstation, in the mmp-sign review.</p>
+<div class="cols"><div class="main">
+{{if $d.AddToCatalog}}{{range $r.Replaces}}{{$v := .}}{{with .P}}{{if or .Schedules .Standing .Jobs .MoreJobs .Rollouts}}<section class="replbox">
+<h2>Version {{$v.Version}} leaves the catalog</h2>
+<p class="sub">When the signed catalog is imported, the server cancels every job of version {{$v.Version}} that hasn't started on its device (devices refuse a task that isn't in the catalog). Jobs that started run on.</p>
+{{if .Schedules}}<h3>Schedules that use version {{$v.Version}}</h3>
+{{range .Schedules}}{{if .OK}}<label class="check"><input form="reqform" type="checkbox" name="move" value="{{.ID}}" checked><span><strong>{{.Name}}</strong> · move to the new version when the catalog is imported{{if .StandingID}} · standing approval {{if .StandingName}}“{{.StandingName}}”{{else}}{{short .StandingID}}{{end}}{{else}} · no standing approval: a job that needs an approval waits for one{{end}}{{if .Pending}} · its {{.Pending}} job(s) not started yet are cancelled and planned again with the new version{{end}}</span></label>
+{{else}}<label class="check off"><input form="reqform" type="checkbox" name="move" value="{{.ID}}" disabled><span><strong>{{.Name}}</strong> · can't move: {{.Reason}}. It keeps version {{$v.Version}}{{if .Pending}}, and its {{.Pending}} job(s) not started yet are cancelled{{end}}.</span></label>
+<div class="sub fix">What to do: {{.Fix}}</div>{{end}}{{end}}
+<p class="sub">A schedule that doesn't move keeps version {{$v.Version}}, creates no jobs and raises the alert “schedule task inactive” until it points at an active version.</p>{{end}}
+{{if .Standing}}<h3>Standing approvals that cover version {{$v.Version}}</h3>
+<ul class="plain">{{range .Standing}}<li><a href="/standing/{{.ID}}">{{if .Purpose}}{{.Purpose}}{{else}}{{short .ID}}{{end}}</a> {{template "pill" .State}} · {{if .CoversNew}}covers the new version too{{else}}doesn't cover the new version: {{.Why}}{{end}}</li>{{end}}</ul>{{end}}
+{{if or .Jobs .MoreJobs}}<h3>Other jobs of version {{$v.Version}} that will be cancelled</h3>
+<p class="sub">One-off jobs and batches that haven't started. Create them again with the new version after the import.</p>
+<ul class="plain">{{range .Jobs}}<li><a href="/jobs/{{.JobID}}">{{if .Label}}{{.Label}}{{else}}{{.Host}}{{end}}</a> · {{phrase .State}}{{if .BatchID}} · <a href="/batches/{{.BatchID}}">batch {{short .BatchID}}</a>{{end}}</li>{{end}}{{if .MoreJobs}}<li>and {{.MoreJobs}} more</li>{{end}}</ul>{{end}}
+{{if .Rollouts}}<div class="warnbox"><strong>Rollouts of version {{$v.Version}} that haven't ended:</strong> {{range $i, $x := .Rollouts}}{{if $i}}, {{end}}<a href="/rollouts/{{$x.ID}}">{{$x.Name}}</a>{{if $x.Pending}} ({{$x.Pending}} job(s) not started){{end}}{{end}}.
+At the import each is paused and its jobs that haven't started are cancelled; those devices count as excluded, not bad. Abort it afterwards and start a rollout of the new version.</div>{{end}}
+</section>{{end}}{{end}}{{end}}{{end}}
+<h2>The task</h2>
+<dl class="facts"><dt>Name</dt><dd>{{$t.Name}}</dd><dt>Task</dt><dd class="mono">{{$t.TaskID}} {{$t.Version}}</dd>
+{{if $t.Description}}<dt>Description</dt><dd>{{$t.Description}}</dd>{{end}}
+<dt>Runs on</dt><dd>{{range $i, $o := .Data.OS}}{{if $i}}, {{end}}{{$o.Family}}{{if $o.MinVersion}} {{$o.MinVersion}} or later{{end}}{{end}} · {{$t.Interpreter}}</dd>
+<dt>Behaves</dt><dd>declared {{$t.Risk}} · runs as {{$t.RunAs}} · network {{$t.Network}} · restart {{$t.Reboot}} · stops after {{$t.TimeoutS}} s · result {{$t.Output.Format}}{{if $t.Idempotent}} · safe to run again{{end}}</dd>
+<dt>Counts as</dt><dd><strong>{{$r.Effective}}</strong></dd>
+<dt>Digest</dt><dd>{{template "id" $r.Digest}}</dd></dl>
+<h2>Parameters</h2>
+{{if .Data.Rows}}<table><thead><tr><th>Name</th><th>Rule</th><th>Default</th><th>Must be given</th></tr></thead><tbody>
+{{range .Data.Rows}}<tr><td class="mono">{{.Name}}</td><td>{{.Rule}}</td><td>{{if .Default}}<span class="mono">{{.Default}}</span>{{else}}–{{end}}</td><td>{{if .Required}}yes{{else}}no{{end}}</td></tr>{{end}}</tbody></table>
+{{else}}<p class="muted">None.</p>{{end}}
+<h2>Script</h2><pre>{{$t.Body}}</pre>
+</div>
+<div class="aside">
+<h2>The round</h2>
+<dl class="facts"><dt>1. TASK</dt><dd>{{$r.Needed}} catalog signature{{if gt $r.Needed 1}}s{{end}} ({{$r.Effective}}, POLICY {{$r.Policy}})</dd>
+{{if $d.AddToCatalog}}<dt>2. CATALOG {{$r.NextGen}}</dt><dd>adds this task{{range $r.Replaces}}, takes version {{.Version}} out{{end}} · 1 catalog signature</dd>
+{{else}}<dt>Catalog</dt><dd>not in this round: the task will be imported as “Not active”</dd>{{end}}
+<dt>Catalog signers</dt><dd>{{join $r.Signers ", "}}</dd></dl>
+{{range $r.Replaces}}{{if or .Schedules .Rollouts}}<div class="warnbox"><strong>Version {{.Version}} is in use.</strong> See “Version {{.Version}} leaves the catalog”: {{if .Schedules}}tick the schedules to move along{{if .Rollouts}}; {{end}}{{end}}{{if .Rollouts}}its rollouts are paused at the import{{end}}.</div>{{end}}{{end}}
+{{range $r.Notes}}<p class="sub">{{.}}</p>{{end}}
+<p class="sub">The task and the catalog are signed separately: mmp-sign asks for a yes for each. The schedule choices stay on this server; they are in nothing that is signed.</p>
+<div class="btnrow"><form class="inline" id="reqform" method="post" action="/catalog/drafts/{{$d.ID}}/request"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="moves_shown" value="1"><button class="big" type="submit">Create signing request</button></form>
+<a class="chip" href="/catalog/drafts/{{$d.ID}}">Back to the draft</a></div>
+</div></div>{{end}}

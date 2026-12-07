@@ -6,4 +6,4 @@
 <h2>Approval rules of the current POLICY ({{.Data.Mode}} mode)</h2><pre>{{.Data.Rules}}</pre>
 <h2>Imported versions</h2>
 <table><tr><th>Type</th><th>Version</th><th>Digest</th><th>Imported by</th><th>At</th></tr>
-{{range .Data.Rows}}<tr><td>{{.Type}}</td><td>{{.Version}}</td><td class="mono">{{.Digest}}</td><td>{{.ImportedBy}}</td><td>{{.At}}</td></tr>{{end}}</table>{{end}}
+{{range .Data.Rows}}<tr><td>{{.Type}}</td><td>{{.Version}}</td><td class="nowrap">{{template "id" .Digest}}</td><td>{{.ImportedBy}}</td><td class="nowrap">{{tss .At}}</td></tr>{{end}}</table>{{end}}

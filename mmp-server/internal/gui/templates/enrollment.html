@@ -1,11 +1,11 @@
 {{define "content"}}<h1>Enrollment</h1>
 {{if .Data.NewToken}}<div class="note"><strong>New enrollment token, shown only now.</strong> Give it to the installer (it is single use):<div class="secret">{{.Data.NewToken}}</div></div>{{end}}
 <h2>Pending devices</h2>
-<table><tr><th>Enrollment</th><th>Host name</th><th>OS</th><th>Source IP</th><th>Executor key</th><th>Proposed classes</th><th>Token by</th><th>Requested</th><th></th></tr>
-{{range .Data.Pending}}<tr><td class="mono">{{.ID}}</td><td>{{.Hostname}}{{if .ExistingID}}<br><span class="muted">re-enrollment of {{.ExistingID}}</span>{{end}}</td><td>{{.OSFamily}}</td><td>{{.SourceIP}}</td><td class="mono">{{.ExecutorKeyID}} ({{.ExecutorAlg}})</td><td>{{join .Classes ", "}}</td><td>{{.TokenCreator}}</td><td>{{ts .CreatedAt}}</td>
+<div class="scroll"><table><thead><tr><th>Host name</th><th>OS</th><th>Source IP</th><th>Proposed classes</th><th>Token by</th><th>Requested</th><th>Executor key</th><th>ID</th><th></th></tr></thead><tbody>
+{{range .Data.Pending}}<tr><td class="strong">{{.Hostname}}{{if .ExistingID}}<div class="sub">re-enrollment of an existing device {{template "id" .ExistingID}}</div>{{end}}</td><td>{{.OSFamily}}</td><td>{{.SourceIP}}</td><td>{{join .Classes ", "}}</td><td title="{{.TokenCreator}}">{{or (index $.Data.Names .TokenCreator) .TokenCreator}}</td><td class="nowrap">{{ts .CreatedAt}}</td><td>{{template "id" .ExecutorKeyID}} <span class="sub">{{.ExecutorAlg}}</span></td><td class="nowrap">{{template "id" .ID}}</td>
 <td><form method="post" action="/enrollment/{{.ID}}/approve" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="text" name="classes" value="{{join .Classes ","}}" size="10" title="classes"><button type="submit">Approve</button></form>
 <form method="post" action="/enrollment/{{.ID}}/reject" class="inline" data-confirm="Reject this enrollment?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger" type="submit">Reject</button></form></td></tr>
-{{else}}<tr><td colspan="9" class="muted">none</td></tr>{{end}}</table>
+{{else}}<tr><td colspan="9" class="muted">none</td></tr>{{end}}</tbody></table></div>
 <p class="muted">Approving creates the device record draft; an approver then signs it (Approvals page or mmp-approve sign-record) and the device gets its certificate.</p>
 <h2>New token</h2>
 <form class="filters" method="post" action="/enrollment/tokens"><input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -13,7 +13,7 @@
 <label>Expires after <input type="text" name="expires" value="24h" size="6"></label>
 <label>Note <input type="text" name="note" maxlength="200"></label><button type="submit">Create token</button></form>
 <h2>Tokens</h2>
-<table><tr><th>Hash</th><th>State</th><th>Classes</th><th>Created by</th><th>Created</th><th>Expires</th><th>Failed tries</th><th>Note</th><th></th></tr>
-{{range .Data.Tokens}}<tr><td class="mono">{{short .Hash}}</td><td>{{.State}}</td><td>{{join .Classes ", "}}</td><td title="{{.CreatedBy}}">{{or (index $.Data.Names .CreatedBy) .CreatedBy}}</td><td>{{ts .CreatedAt}}</td><td>{{ts .ExpiresAt}}</td><td>{{.Attempts}}</td><td>{{.Note}}</td>
+<div class="scroll"><table><thead><tr><th>Note</th><th>State</th><th>Classes</th><th>Created by</th><th>Created</th><th>Expires</th><th>Failed tries</th><th>Hash</th><th></th></tr></thead><tbody>
+{{range .Data.Tokens}}<tr><td class="strong">{{if .Note}}{{.Note}}{{else}}<span class="muted">no note</span>{{end}}</td><td>{{template "pill" .State}}</td><td>{{join .Classes ", "}}</td><td title="{{.CreatedBy}}">{{or (index $.Data.Names .CreatedBy) .CreatedBy}}</td><td class="nowrap">{{ts .CreatedAt}}</td><td class="nowrap">{{ts .ExpiresAt}}</td><td>{{.Attempts}}</td><td class="nowrap">{{template "id" .Hash}}</td>
 <td>{{if eq .State "valid"}}<form method="post" action="/enrollment/tokens/{{.Hash}}/revoke" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="quiet" type="submit">Revoke</button></form>{{end}}</td></tr>
-{{else}}<tr><td colspan="9" class="muted">none</td></tr>{{end}}</table>{{end}}
+{{else}}<tr><td colspan="9" class="muted">none</td></tr>{{end}}</tbody></table></div>{{end}}

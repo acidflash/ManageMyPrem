@@ -19,34 +19,58 @@
 <body>
 <header>
   <a class="brand" href="/"><img src="/static/brand/managemyprem-lockup-reversed-352.png" width="176" height="36" alt="ManageMyPrem"></a>
-  {{if .UserID}}<nav>
-    <a href="/" class="{{if eq .Nav "dashboard"}}on{{end}}">Dashboard</a>
-    {{if .Can.run}}<a href="/devices" class="{{if eq .Nav "devices"}}on{{end}}">Devices</a>{{end}}
-    {{if index .Can "manage-devices"}}<a href="/enrollment" class="{{if eq .Nav "enrollment"}}on{{end}}">Enrollment</a>{{end}}
-    {{if .Can.run}}<a href="/jobs" class="{{if eq .Nav "jobs"}}on{{end}}">Jobs</a>{{end}}
-    {{if .Can.approve}}<a href="/approvals" class="{{if eq .Nav "approvals"}}on{{end}}">Approvals</a>{{end}}
-    {{if .Can.run}}<a href="/rollouts" class="{{if eq .Nav "rollouts"}}on{{end}}">Rollouts</a>
-    <a href="/schedules" class="{{if eq .Nav "schedules"}}on{{end}}">Schedules</a>
-    <a href="/standing" class="{{if eq .Nav "standing"}}on{{end}}">Standing</a>
-    <a href="/catalog" class="{{if eq .Nav "catalog"}}on{{end}}">Catalog</a>
-    <a href="/trust" class="{{if eq .Nav "trust"}}on{{end}}">Trust</a>
-    <a href="/groups" class="{{if eq .Nav "groups"}}on{{end}}">Groups</a>
-    <a href="/logs" class="{{if eq .Nav "logs"}}on{{end}}">Logs</a>
-    <a href="/alerts" class="{{if eq .Nav "alerts"}}on{{end}}">Alerts</a>
-    <a href="/audit" class="{{if eq .Nav "audit"}}on{{end}}">Audit</a>{{end}}
-    {{if index .Can "manage-users"}}<a href="/users" class="{{if eq .Nav "users"}}on{{end}}">Users</a>
-    <a href="/access" class="{{if eq .Nav "access"}}on{{end}}">Roles</a>{{end}}
-    <a href="/about" class="{{if eq .Nav "about"}}on{{end}}">About</a>
-  </nav>
-  <span class="who">{{.User}} <span class="level" title="Sign-in level of this session: webauthn (security key or phishing-resistant provider) or totp (approve, manage-users and manage-devices are off)">{{.Level}}</span>
+  {{if .UserID}}{{if .Can.run}}<form class="search" method="get" action="/search" role="search"><label class="hide" for="q">Search</label><input id="q" type="search" name="q" placeholder="Find a device, job, rollout or schedule – by name or ID"></form>{{end}}
+  <span class="who">{{.User}} <span class="level" title="Sign-in level of this session: webauthn (security key or phishing-resistant provider) or totp (approve, manage-users, manage-devices and author are off)">{{.Level}}</span>
     <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="quiet" type="submit">Sign out</button></form>
-  </span>{{else}}<nav></nav>{{end}}
+  </span>{{end}}
 </header>
+<div class="shell">
+{{if .UserID}}<nav class="side" aria-label="Main">
+  <a href="/" class="{{if eq .Nav "dashboard"}}on{{end}}">Overview</a>
+  {{if .Can.run}}<div class="grp">Operate</div>
+  <a href="/devices" class="{{if eq .Nav "devices"}}on{{end}}">Devices</a>
+  <a href="/jobs" class="{{if eq .Nav "jobs"}}on{{end}}">Jobs</a>
+  <a href="/rollouts" class="{{if eq .Nav "rollouts"}}on{{end}}">Rollouts</a>
+  <a href="/schedules" class="{{if eq .Nav "schedules"}}on{{end}}">Schedules</a>{{end}}
+  {{if or .Can.approve .Can.run}}<div class="grp">Approve</div>
+  {{if .Can.approve}}<a href="/approvals" class="{{if eq .Nav "approvals"}}on{{end}}">Approvals{{with index .Counts "approvals"}} <span class="cnt">{{.}}</span>{{end}}</a>{{end}}
+  {{if .Can.run}}<a href="/standing" class="{{if eq .Nav "standing"}}on{{end}}">Standing approvals</a>{{end}}{{end}}
+  {{if .Can.run}}<div class="grp">Set up</div>
+  {{if index .Can "manage-devices"}}<a href="/enrollment" class="{{if eq .Nav "enrollment"}}on{{end}}">Enrollment{{with index .Counts "enrollment"}} <span class="cnt">{{.}}</span>{{end}}</a>{{end}}
+  <a href="/catalog" class="{{if eq .Nav "catalog"}}on{{end}}">Catalog</a>
+  {{if .Can.author}}<a href="/catalog/requests" class="{{if eq .Nav "requests"}}on{{end}}">Signing requests{{with index .Counts "requests"}} <span class="cnt">{{.}}</span>{{end}}</a>{{end}}
+  <a href="/groups" class="{{if eq .Nav "groups"}}on{{end}}">Groups and settings</a>
+  <a href="/trust" class="{{if eq .Nav "trust"}}on{{end}}">Trust</a>
+  <div class="grp">Follow up</div>
+  <a href="/alerts" class="{{if eq .Nav "alerts"}}on{{end}}">Alerts{{with index .Counts "alerts"}} <span class="cnt">{{.}}</span>{{end}}</a>
+  <a href="/logs" class="{{if eq .Nav "logs"}}on{{end}}">Logs</a>
+  <a href="/audit" class="{{if eq .Nav "audit"}}on{{end}}">Audit log</a>{{end}}
+  <div class="grp">Administration</div>
+  {{if index .Can "manage-users"}}<a href="/users" class="{{if eq .Nav "users"}}on{{end}}">Users</a>
+  <a href="/access" class="{{if eq .Nav "access"}}on{{end}}">Roles</a>{{end}}
+  <a href="/about" class="{{if eq .Nav "about"}}on{{end}}">About</a>
+</nav>{{end}}
 <main>
 {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
 {{if .Error}}<div class="error">{{.Error}}</div>{{end}}
 {{template "content" .}}
 </main>
-<footer>ManageMyPrem {{.Version}} · <a href="/about">About and source</a></footer>
+</div>
+<footer>ManageMyPrem {{.Version}} · <a href="/about">About and source</a> · <span id="tznote">Times are in UTC.</span></footer>
 </body>
 </html>{{end}}
+{{define "pill"}}<span class="pill tone-{{tone .}}" title="{{.}}">{{phrase .}}</span>{{end}}
+{{define "id"}}{{if .}}<span class="idchip"><span class="mono" title="{{.}}">{{short .}}</span> <button type="button" class="copy" data-copy="{{.}}" aria-label="Copy the full ID {{.}}">Copy</button></span>{{end}}{{end}}
+{{define "jobtable"}}<div class="scroll"><table class="jobs"><thead><tr><th>What</th><th>Device</th><th>Status</th><th>Part of</th><th>Starts</th><th>By</th><th>ID</th></tr></thead><tbody>
+{{range .}}<tr><td><a class="strong" href="/jobs/{{.ID}}">{{if .Label}}{{.Label}}{{else}}{{.TaskName}}{{end}}</a><div class="sub">{{if .Label}}{{.TaskName}} · {{end}}<span class="mono">{{.Task}}</span></div></td>
+<td><a href="/devices/{{.Device}}">{{.Host}}</a><div class="sub">{{.OS}}</div></td>
+<td>{{template "pill" .State}}{{if .Why}}<div class="sub">{{.Why}}</div>{{end}}</td>
+<td>{{if .PartOfHref}}<a href="{{.PartOfHref}}">{{.PartOf}}</a>{{else}}{{.PartOf}}{{end}}{{if .PartOfSub}}<div class="sub">{{.PartOfSub}}</div>{{end}}{{if .Standing}}<div class="sub">Standing approval: <a href="/standing/{{.StandingID}}">{{.Standing}}</a></div>{{end}}</td>
+<td class="nowrap">{{ts .NotBefore}}</td><td title="{{.CreatedBy}}">{{if .CreatedByHref}}<a href="{{.CreatedByHref}}">{{.CreatedByName}}</a>{{else}}{{.CreatedByName}}{{end}}</td>
+<td class="nowrap">{{template "id" .ID}}</td></tr>
+{{else}}<tr><td colspan="7" class="muted">none</td></tr>{{end}}</tbody></table></div>{{end}}
+{{define "draftrows"}}<div class="scroll"><table><thead><tr><th>Name</th><th>State</th><th>Changed by</th><th>Changed</th><th></th></tr></thead><tbody>
+{{range .}}<tr><td><a class="strong" href="{{.Href}}">{{if .Catalog}}Add to the catalog: {{end}}{{.Title}}</a><div class="sub mono">{{.Item}} {{.Version}}</div></td>
+<td>{{template "pill" .State}}{{if .Outcome}}<div class="sub">{{.Outcome}}</div>{{end}}</td><td>{{.By}}</td><td class="nowrap">{{ts .At}}</td>
+<td class="nowrap"><a href="{{.Href}}">{{if eq .State "draft"}}Continue{{else if eq .State "requested"}}Open the request{{else}}Show{{end}}</a></td></tr>
+{{else}}<tr><td colspan="5" class="muted">none</td></tr>{{end}}</tbody></table></div>{{end}}

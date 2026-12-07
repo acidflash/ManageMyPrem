@@ -43,6 +43,9 @@ type stubInstall struct {
 }
 
 func (s *stubInstall) Ext() string { return "deb" }
+func (s *stubInstall) WatchdogPath(dir string) string {
+	return filepath.Join(dir, update.RollbackDir, "mmp-watchdog")
+}
 func (s *stubInstall) Install(p string) error {
 	executor.Version, s.a.Version = "0.14.1", "0.14.1"
 	s.installed <- p

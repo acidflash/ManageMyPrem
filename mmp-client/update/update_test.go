@@ -14,12 +14,21 @@ type fakeSys struct {
 	reinstalled []string
 	failReinst  bool
 	armed       bool
+	armedWith   string
+	onDisarm    func() // runs inside Disarm (the race of TestWatchdogDisarmRace)
 }
 
-func (f *fakeSys) Ext() string          { return "deb" }
-func (f *fakeSys) Install(string) error { return nil }
-func (f *fakeSys) Arm(string) error     { f.armed = true; return nil }
-func (f *fakeSys) Disarm() error        { f.armed = false; return nil }
+func (f *fakeSys) Ext() string                    { return "deb" }
+func (f *fakeSys) Install(string) error           { return nil }
+func (f *fakeSys) WatchdogPath(dir string) string { return filepath.Join(dir, "wd", "mmp-watchdog") }
+func (f *fakeSys) Arm(w string) error             { f.armed, f.armedWith = true, w; return nil }
+func (f *fakeSys) Disarm() error {
+	f.armed = false
+	if f.onDisarm != nil {
+		f.onDisarm()
+	}
+	return nil
+}
 func (f *fakeSys) Reinstall(p string) error {
 	if f.failReinst {
 		return errors.New("dpkg failed")
@@ -107,5 +116,23 @@ func TestWatchdog(t *testing.T) {
 	}
 	if st, _ := Load(dir); st.Phase != RolledBack {
 		t.Fatalf("after the retry: %+v", st)
+	}
+}
+
+// TestWatchdogDisarmRace (N391): a run that found nothing to do disarms, but an update armed meanwhile (its
+// update.json saved and the timer started between this run's Load and its Disarm) is armed again.
+func TestWatchdogDisarmRace(t *testing.T) {
+	dir := t.TempDir()
+	sys := &fakeSys{armed: true}
+	sys.onDisarm = func() { sys.onDisarm = nil; armed(t, dir, 1, 1, true) }
+	note, err := Watchdog(dir, sys, 10)
+	if err != nil || note != "no update" || !sys.armed || sys.armedWith != sys.WatchdogPath(dir) {
+		t.Fatalf("race: %q %v %+v", note, err, sys)
+	}
+	// Without an update in between it stays disarmed.
+	dir = t.TempDir()
+	sys = &fakeSys{armed: true}
+	if note, err := Watchdog(dir, sys, 10); err != nil || note != "no update" || sys.armed {
+		t.Fatalf("no update: %q %v %+v", note, err, sys)
 	}
 }

@@ -5,7 +5,7 @@
 # Builds the release artifacts of one product version (N300, N368), unsigned: signing is a separate step on the
 # release manager's machine (detached GPG signatures, Authenticode for the MSI).
 #
-#   VERSION=0.15.0-alpha.1 OUT=dist-release packaging/release.sh
+#   VERSION=0.15.0-alpha.7 OUT=dist-release packaging/release.sh
 #
 #   mmp-server-<v>-linux-amd64.tar.gz       mmp-server, mmp-admin (Debian; CGO_ENABLED=0)
 #   mmp-admin-tools-<v>-windows-amd64.zip   mmp-sign.exe, mmp-approve.exe (Windows PC/SC and webauthn.dll, no cgo)

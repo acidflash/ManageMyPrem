@@ -9,7 +9,7 @@
 //	mmp-executor key  [--trust …] [--state …]      prints the executor key {key_id, alg, pub}, creating it at first use
 //	mmp-executor sandbox-run --profile unprivileged -- <command>   (the unit's ExecStart wrapper, 6.1)
 //	mmp-executor fetch --url U --out F --proxy-file P --trust T --allow PREFIX... --max-bytes N   (the download unit, 8.9)
-//	mmp-executor watchdog [--state …]               (the update watchdog, run from rollback/ by mmp-watchdog.timer, 8.9)
+//	mmp-executor watchdog [--state …]               (the update watchdog, run from /usr/lib/mmp/rollback by mmp-watchdog.timer, 8.9)
 package main
 
 import (
@@ -116,6 +116,7 @@ func main() {
 		x.Jobs.Actions[name] = a
 	}
 	self, _ := os.Executable()
+	x.WatchdogSelf = self // N391: a confirmed update leaves a watchdog that disarms
 	x.Jobs.Actions["client.update"] = x.ClientUpdate(&executor.EgressFetcher{X: x, Self: self, TrustPath: *trustPath,
 		Control: "/run/mmp-egress/ctl.sock", Proxy: "127.0.0.1:8458"})
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -157,7 +158,8 @@ func fetchCmd(args []string) int {
 	return 0
 }
 
-// watchdog is one run of the update watchdog (8.9 step 6), started by mmp-watchdog.timer from the copy in rollback/.
+// watchdog is one run of the update watchdog (8.9 step 6), started by mmp-watchdog.timer from the copy in
+// /usr/lib/mmp/rollback (N391).
 func watchdog(args []string) int {
 	fs := flag.NewFlagSet("watchdog", flag.ExitOnError)
 	state := fs.String("state", "/var/lib/mmp-executor", "state directory")

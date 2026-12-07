@@ -74,6 +74,8 @@ import (
 	"mmp/server/internal/oidc"
 	"mmp/server/internal/publish"
 	"mmp/server/internal/rbac"
+	"mmp/server/internal/replace"
+	"mmp/server/internal/scheduler"
 	"mmp/server/internal/secrets"
 	"path/filepath"
 	"slices"
@@ -166,6 +168,9 @@ func main() {
 				die(fmt.Errorf("%s: %w", f, err))
 			}
 			fmt.Printf("imported %s %s %s\n", res.Type, res.Version, res.Digest)
+			if res.Type == "CATALOG" {
+				followUpReplace(ctx, cfg, d, "admin:"+os.Getenv("USER"))
+			}
 		}
 	case "import-history":
 		fs := flag.NewFlagSet("import-history", flag.ExitOnError)
@@ -776,4 +781,31 @@ func keysSealCmd(args []string) {
 	}
 	fmt.Println("3. After the services run from the credentials: keep an offline backup of the plain files if you want one,")
 	fmt.Println("   then remove them (shred -u FILE). A sealed credential can't be moved to another host.")
+}
+
+// followUpReplace runs the follow-up of a catalog that took task versions out (N385) right after mmp-admin import:
+// a catalog not made by the builder moves no schedule (each keeps its version and raises schedule_task_inactive);
+// the replaced versions' jobs that haven't started are cancelled; rollouts of them are paused. Without the job key
+// the worker does it on its next tick.
+func followUpReplace(ctx context.Context, cfg *config.Config, d *sql.DB, actor string) {
+	n, err := replace.Pending(ctx, d)
+	if err != nil || n == 0 {
+		return
+	}
+	signer, err := keys.Open(cfg.Keys.Job, cfg.Keys.JobCredential)
+	if err != nil {
+		fmt.Printf("this catalog takes %d task version(s) out; the worker cancels their jobs that haven't started within a minute (no job key here: %v)\n", n, err)
+		return
+	}
+	c := &jobs.Creator{DB: d, Signer: signer, InstallationID: cfg.InstallationID, Now: time.Now}
+	a := &replace.Applier{DB: d, Canceller: &jobs.Canceller{DB: d, Signer: signer, InstallationID: cfg.InstallationID, Now: time.Now},
+		Engine: &scheduler.Engine{DB: d, Creator: c, Now: time.Now}}
+	o, err := a.Apply(ctx, actor)
+	if err != nil {
+		fmt.Printf("follow-up of the replaced task versions: %v (the worker tries again within a minute)\n", err)
+		return
+	}
+	if msg := o.Sentence(); msg != "" {
+		fmt.Println(msg)
+	}
 }

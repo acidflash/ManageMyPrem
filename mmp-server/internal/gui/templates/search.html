@@ -1,0 +1,5 @@
+{{define "content"}}<h1>Search</h1>
+<form class="filters" method="get" action="/search"><label>Name or ID (or the start of an ID) <input type="search" name="q" value="{{.Data.Q}}" size="50" autofocus></label><button type="submit">Search</button></form>
+{{if .Data.Q}}<div class="scroll"><table class="hits"><thead><tr><th>What</th><th>Name</th><th>Details</th></tr></thead><tbody>
+{{range .Data.Hits}}<tr><td class="kind">{{.Kind}}</td><td><a class="strong" href="{{.Href}}">{{.Name}}</a></td><td>{{.Sub}}</td></tr>
+{{else}}<tr><td colspan="3" class="muted">Nothing matches. Devices, rollouts, schedules, standing approvals and tasks are found by name; jobs by label or ID.</td></tr>{{end}}</tbody></table></div>{{end}}{{end}}

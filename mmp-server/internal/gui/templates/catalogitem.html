@@ -1,4 +1,10 @@
-{{define "content"}}{{$c := .Data.C}}<h1>{{$c.Kind}} {{$c.ID}} {{$c.Version}}</h1>
+{{define "content"}}{{$c := .Data.C}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/catalog">Catalog</a> › {{$c.ID}} {{$c.Version}}</nav>
+<div class="titlebar"><h1>{{if $c.Name}}{{$c.Name}}{{else}}{{$c.ID}}{{end}}</h1>
+{{if .Can.author}}<div class="right btnrow">
+{{if .Data.CanActivate}}<form class="inline" method="post" action="/catalog/activate/{{$c.Digest}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Add to the catalog</button></form>{{end}}
+{{if .Data.CanCopy}}<form class="inline" method="post" action="/catalog/drafts"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="from" value="{{$c.Digest}}"><button class="quiet" type="submit">New version from this</button></form>{{end}}
+</div>{{end}}</div>
+<p class="sub">{{$c.Kind}} <span class="mono">{{$c.ID}} {{$c.Version}}</span></p>
 <table><tr><th>Digest</th><td class="mono">{{$c.Digest}}</td><th>Effective risk</th><td>{{$c.Risk}}</td><th>Active</th><td>{{$c.Active}}</td></tr></table>
 {{if .Data.Body}}<h2>Script</h2><pre>{{.Data.Body}}</pre>{{end}}
 <h2>Manifest</h2><pre>{{.Data.Manifest}}</pre>{{end}}

@@ -138,6 +138,9 @@ func run(ctx context.Context, logger *log.Logger, trustPath, data, state string)
 	}
 	// client.update (8.9): the MSI comes from the agent (provide_artifact, 4.4); the job starts once it is staged.
 	x.Update = &update.Windows{LogDir: logDir(data)}
+	// Review finding #1: provide_artifact reads only the agent's download file, <data>\agent\artifacts\<job_id>.bin
+	// (the agent's default --identity is <data>\agent).
+	x.AgentArtifactDir = filepath.Join(data, "agent", "artifacts")
 	x.Jobs.Staged = x.Staged
 	x.Jobs.Actions["client.update"] = x.ClientUpdate(executor.StagedFetcher{X: x})
 	if err := x.Start(ctx); err != nil {

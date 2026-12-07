@@ -1,14 +1,24 @@
-{{define "content"}}{{$v := .Data.V}}<h1>Schedule {{$v.Name}}</h1>
-<table>
-<tr><th>ID</th><td class="mono">{{$v.ScheduleID}}</td><th>Enabled</th><td>{{$v.Enabled}}</td></tr>
-<tr><th>Task</th><td>{{$v.Task}} <span class="mono muted">{{$v.TaskDigest}}</span></td><th>Parameters</th><td class="mono">{{.Data.Params}}</td></tr>
-<tr><th>Targets</th><td>{{$v.Targets}}</td><th>When</th><td>{{$v.When}} <span class="mono muted">{{$v.RRule}}</span></td></tr>
-<tr><th>Window</th><td>{{if $v.WindowID}}{{$v.WindowID}}{{else}}none: each job valid {{$v.ValidityS}} s{{end}}</td><th>Standing approval</th><td>{{if $v.StandingID}}<a href="/standing/{{$v.StandingID}}" class="mono">{{$v.StandingID}}</a> ({{$v.StandingState}}){{else}}none{{end}}</td></tr>
-<tr><th>Created by</th><td colspan="3">{{$v.CreatedBy}}</td></tr>
-</table>
-<h2>Next five occurrences</h2><ul class="list">{{range $v.NextFive}}<li>{{.}}</li>{{end}}</ul>
+{{define "content"}}{{$v := .Data.V}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/schedules">Schedules</a> › {{$v.Name}}</nav>
+<div class="titlebar"><h1>{{$v.Name}}</h1>{{if $v.Enabled}}<span class="pill tone-ok">Enabled</span>{{else}}<span class="pill tone-idle">Disabled</span>{{end}}</div>
+<p class="sub">Schedule {{template "id" $v.ScheduleID}}</p>
+{{if $v.TaskInactive}}<div class="error"><strong>Its task version isn't in the catalog.</strong> A newer catalog replaced or removed it and this schedule didn't move along, so it creates no jobs. Point it at an active version: <span class="mono">mmp-admin schedule put --name {{$v.Name}} --task DIGEST …</span> (with all its other settings again). The last problems below say why it didn't move.</div>{{end}}
+<div class="cols"><section class="main">
+<h2>Jobs it created</h2>
+<table><thead><tr><th>Device</th><th>State</th><th>Starts</th><th>ID</th></tr></thead><tbody>
+{{range $v.Jobs}}<tr><td><a class="strong" href="/jobs/{{.JobID}}">{{.Host}}</a></td><td>{{template "pill" .State}}</td><td class="nowrap">{{ts .NotBefore}}</td><td class="nowrap">{{template "id" .JobID}}</td></tr>{{else}}<tr><td colspan="4" class="muted">none</td></tr>{{end}}</tbody></table>
 <h2>Last problems ({{$v.Problems}})</h2>{{if $v.LastError}}<pre>{{range $v.LastError}}{{.}}
 {{end}}</pre>{{else}}<p class="muted">none</p>{{end}}
-<h2>Jobs it created</h2>
-<table><tr><th>Job</th><th>Device</th><th>State</th><th>Not before</th></tr>
-{{range $v.Jobs}}<tr><td class="mono"><a href="/jobs/{{.JobID}}">{{short .JobID}}</a></td><td>{{.Host}}</td><td class="state-{{.State}}">{{.State}}</td><td>{{ts .NotBefore}}</td></tr>{{else}}<tr><td colspan="4" class="muted">none</td></tr>{{end}}</table>{{end}}
+</section>
+<aside class="aside"><h2>About this schedule</h2>
+<dl class="facts">
+<dt>Task</dt><dd>{{.Data.TaskName}}<div class="sub mono">{{$v.Task}}</div></dd>
+<dt>Parameters</dt><dd class="mono">{{.Data.Params}}</dd>
+<dt>Targets</dt><dd>{{$v.Targets}}</dd>
+<dt>When</dt><dd>{{$v.When}}<div class="sub mono">{{$v.RRule}}</div></dd>
+<dt>Window</dt><dd>{{if $v.WindowID}}{{$v.WindowID}}{{else}}none: each job valid {{dur $v.ValidityS}}{{end}}</dd>
+<dt>Standing approval</dt><dd>{{if $v.StandingID}}<a href="/standing/{{$v.StandingID}}">{{if .Data.Standing}}{{.Data.Standing}}{{else}}{{short $v.StandingID}}{{end}}</a> {{template "pill" $v.StandingState}}{{else}}none{{end}}</dd>
+<dt>Created by</dt><dd title="{{$v.CreatedBy}}">{{.Data.By}}</dd>
+<dt>Next five</dt><dd>{{range $v.NextFive}}<div>{{.}}</div>{{end}}<div class="sub">in the schedule's time zone</div></dd>
+</dl>
+<details class="tech"><summary>Technical details</summary><dl class="facts"><dt>Schedule ID</dt><dd class="mono">{{$v.ScheduleID}}</dd><dt>Task digest</dt><dd class="mono">{{$v.TaskDigest}}</dd></dl></details>
+</aside></div>{{end}}

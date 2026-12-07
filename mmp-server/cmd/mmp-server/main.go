@@ -31,6 +31,7 @@ import (
 	"mmp/server/internal/keys"
 	"mmp/server/internal/oidc"
 	"mmp/server/internal/recovery"
+	"mmp/server/internal/replace"
 	"mmp/server/internal/rollout"
 	"mmp/server/internal/scheduler"
 	"mmp/server/internal/settings"
@@ -97,6 +98,11 @@ func main() {
 		// change-driven recompiles and the nightly full run come later (the slice-9 build notes).
 		pub := &settings.Publisher{DB: d, Signer: signer, InstallationID: cfg.InstallationID, Now: time.Now}
 		sched := &scheduler.Engine{DB: d, Creator: eng.Creator, Now: time.Now, Log: logger}
+		// N385: the follow-up of a catalog that replaced task versions (schedules moved, old jobs cancelled, moved
+		// schedules planned again), for imports whose path didn't run it (mmp-admin import without the job key, the
+		// admin API) or that failed half-way.
+		repl := &replace.Applier{DB: d, Canceller: &jobs.Canceller{DB: d, Signer: signer, InstallationID: cfg.InstallationID, Now: time.Now},
+			Engine: sched, Log: logger}
 		// 8.1 OIDC lifecycle: the group sync every 6 hours (providers with sync), OIDC users unseen for 90 days disabled.
 		osvc := oidc.New(cfg.Auth.OIDC, d, nil, logger)
 		// 3.6 retention role with its own account (N154): only it may delete raw logs.
@@ -154,6 +160,15 @@ func main() {
 					logger.Printf("oidc: %d OIDC users unseen for 90 days disabled", n)
 				}
 			}
+			if n, err := replace.Pending(ctx, d); err != nil {
+				logger.Printf("replace: %v", err)
+			} else if n > 0 {
+				if o, err := repl.Apply(ctx, "worker"); err != nil {
+					logger.Printf("replace: %v", err)
+				} else if msg := o.Sentence(); msg != "" {
+					logger.Printf("replace: %s", msg)
+				}
+			}
 			if time.Since(lastSchedule) >= scheduler.Interval { // 9.1 scheduler role
 				lastSchedule = time.Now()
 				if n, err := sched.Tick(ctx); err != nil {
@@ -191,7 +206,7 @@ func main() {
 	logger.Printf("agent API on %s", ln.Addr())
 	// The device CA issues certificates at enrollment and renewal (5.1, 5.2). Without it on this node, enrollment
 	// and renewal are off here.
-	svc := &enroll.Service{DB: d}
+	svc := &enroll.Service{DB: d, InstallationID: cfg.InstallationID}
 	if cfg.TLS.PKIDir != "" {
 		if dca, err := ca.LoadAuthorityCredential(cfg.TLS.PKIDir, "device-ca", cfg.TLS.DeviceCAKeyCredential); err == nil {
 			svc.CA = dca

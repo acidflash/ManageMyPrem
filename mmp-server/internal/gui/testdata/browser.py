@@ -3,7 +3,8 @@
 #
 # Headless Chromium run of the GUI for TestBrowser (browser_test.go): a CDP virtual authenticator holds the test
 # user's ES256 credential; the script signs in, opens every main page (a screenshot each), approves a job in the
-# browser, creates a job through the form, searches the logs with htmx and signs in with the fake OIDC provider. Any console error or CSP violation fails
+# browser, creates a job through the form, writes a task in the builder up to its signing request, searches the logs with
+# htmx and signs in with the fake OIDC provider. Any console error or CSP violation fails
 # the run. Usage: python3 -I browser.py CONF.json
 import json
 import sys
@@ -104,6 +105,85 @@ with sync_playwright() as p:
     page.goto(base + "/jobs/new")
     assert bg(page.locator("label.pick").nth(0)) != bg(page.locator("label.pick").nth(1)), "no picker stripes"
 
+    # Names first: times are shown in the browser's time zone, with UTC (marked as UTC) on hover.
+    page.goto(base + "/jobs")
+    t0 = page.locator("table.jobs time.t").first
+    assert t0.get_attribute("data-local") == "1", "times aren't converted to local time"
+    assert "UTC" not in t0.inner_text(), t0.inner_text()
+    t0.hover()
+    tip = t0.evaluate("e => getComputedStyle(e, '::after').content")
+    assert tip.startswith('"UTC'), tip
+    print("time:", t0.inner_text(), "| hover:", tip)
+    shot(page, "05d-jobs-utc-hover")
+    assert "Times are in your browser" in page.inner_text("#tznote")
+    # IDs are short chips with the whole ID behind Copy.
+    chip = page.locator("table.jobs .idchip").first
+    assert len(chip.locator("button.copy").get_attribute("data-copy")) == 36
+    assert "…" in chip.inner_text()
+
+    # A labelled job through the form: the preview follows the label, the list shows it, the label is marked unsigned.
+    page.goto(base + "/jobs/new?device=" + conf["job_device"])
+    page.select_option("select[name=task]", conf["task"])
+    assert page.inner_text("#listed-as").endswith(" on ubuntu-host"), page.inner_text("#listed-as")
+    page.fill("input[name=label]", "Check uptime before the upgrade")
+    assert page.inner_text("#listed-as") == "Check uptime before the upgrade"
+    page.fill("input[name=not_before]", "2031-01-15T02:00")
+    assert page.inner_text("#nb-text").startswith("UTC "), page.inner_text("#nb-text")
+    assert len(page.input_value("input[name=not_before_utc]")) == 17
+    shot(page, "05e-job-new-label")
+    page.fill("input[name=not_before]", "")
+    page.click("form.stack button[type=submit]")
+    page.wait_for_selector(".flash, .error", timeout=10000)
+    assert "job created" in page.inner_text(".flash"), page.inner_text("main")
+    assert page.inner_text("h1") == "Check uptime before the upgrade"
+    assert "not signed" in page.inner_text(".titlebar .unsigned")
+    shot(page, "05f-job-labelled")
+    page.goto(base + "/jobs")
+    assert page.locator("table.jobs a.strong:has-text('Check uptime before the upgrade')").count() == 1
+    # N382: several devices make a batch, which has its own page with its jobs and the cancel; the request can
+    # also be cancelled on the Approvals page.
+    page.goto(base + "/jobs/new")
+    page.select_option("select[name=task]", conf["batch_task"])
+    page.fill("input[name=label]", "Scan both Windows hosts")
+    for host in ("WS2025-HOST", "WIN11-HOST"):
+        page.locator("label.pick", has_text=host).locator("input[name=device]").check()
+    assert page.inner_text("#listed-as") == "Scan both Windows hosts"
+    page.click("form.stack button[type=submit]")
+    page.wait_for_selector(".flash, .error", timeout=10000)
+    assert "/batches/" in page.url and "batch of" in page.inner_text(".flash"), page.inner_text("main")
+    assert page.inner_text("h1") == "Scan both Windows hosts"
+    assert page.locator("form[action$='/cancel'] button.danger").count() == 1
+    shot(page, "05g-batch")
+    batch_url = page.url.split("?")[0]
+    page.goto(base + "/approvals")
+    card = page.locator("article.req", has_text="Scan both Windows hosts")
+    assert card.count() == 1 and "not signed" in card.inner_text()
+    card.locator("details.cancel summary").click()
+    shot(page, "06b-approvals-cancel")
+    page.once("dialog", lambda d: d.accept())
+    card.locator("details.cancel input[name=reason]").fill("browser test")
+    card.locator("details.cancel button.danger").click()
+    page.wait_for_selector(".flash, .error", timeout=10000)
+    assert page.url.startswith(base + "/approvals") and "cancelled" in page.inner_text(".flash"), page.inner_text("main")
+    page.goto(batch_url)
+    assert "nothing left to cancel" in page.inner_text("main")
+
+    # Search by name and by label; a whole ID goes straight to its page.
+    page.goto(base + "/search?q=uptime")
+    assert page.locator("table.hits a:has-text('Check uptime before the upgrade')").count() == 1
+    assert page.locator("table.hits td.kind:has-text('Rollout')").count() == 1
+    shot(page, "21-search")
+    page.goto(base + "/search?q=" + conf["device"])
+    assert page.url == base + "/devices/" + conf["device"], page.url
+    page.goto(base + "/rollouts")
+    page.click("table a.strong")
+    page.wait_for_selector("h2:has-text('Rings')")
+    shot(page, "08b-rollout")
+    page.goto(base + "/schedules")
+    shot(page, "09-schedules")
+    page.goto(base + "/standing")
+    shot(page, "10b-standing-list")
+
     # A job through the form.
     page.goto(base + "/jobs/new?device=" + conf["job_device"])
     page.check("label.pick:has-text('rhel-host') input")
@@ -115,6 +195,53 @@ with sync_playwright() as p:
     print("job form:", page.url, page.inner_text(".flash, .error"))
     assert "job created" in page.inner_text(".flash")
     shot(page, "05b-job-created")
+
+    # The builder: a task written in the form, the summary, the signing request (ada signed in a moment ago, so no
+    # step-up). The kind select switches the limit fields in place (mmp.js); the task ID is suggested from the name.
+    page.goto(base + "/catalog")
+    page.click("text=New task")
+    page.wait_for_selector("#task-form")
+    page.fill("#name", "List a folder (Windows)")
+    assert page.input_value("#task_id") == "list.a.folder.windows", page.input_value("#task_id")
+    page.fill("#task_id", "lab.win.listdir")
+    page.fill("#body", "$p = $MMP.params.path\nGet-ChildItem -LiteralPath $p | ForEach-Object { $_.Name }\n")
+    page.click("button[name=add_param]")
+    page.wait_for_selector("#p0_name")
+    page.fill("#p0_name", "path")
+    assert page.is_visible("#p0_maxlen") and not page.is_visible("#p0_min")
+    page.select_option("#p0_kind", "number")
+    assert page.is_visible("#p0_min") and not page.is_visible("#p0_maxlen")
+    page.select_option("#p0_kind", "winpath")
+    page.fill("#p0_default", "C:\\")
+    shot(page, "22-task-draft")
+    page.click("button[name=do][value=request]")
+    page.wait_for_url("**/confirm")
+    assert "a Windows path" in page.inner_text("main") and "Get-ChildItem" in page.inner_text("pre")
+    shot(page, "23-task-confirm")
+    page.click("text=Create signing request")
+    page.wait_for_url("**/catalog/requests/**")
+    assert "mmp-sign sign --key KEY lab.win.listdir-1.0.0.mmpreq" in page.inner_text("pre.cmd")
+    with page.expect_download() as dl:
+        page.click("text=Download lab.win.listdir-1.0.0.mmpreq")
+    assert dl.value.suggested_filename == "lab.win.listdir-1.0.0.mmpreq", dl.value.suggested_filename
+    shot(page, "24-signing-request")
+    page.goto(base + "/catalog")
+    assert page.locator("td:has-text('Waiting for signature')").count() == 1
+    shot(page, "11b-catalog-drafts")
+
+    # Builder step 3 (N385): a new version of a task two schedules use. The summary page ticks the schedule that can
+    # move and greys out the one whose standing approval lists only the old digest, with the reason.
+    page.goto(base + "/catalog/" + conf["batch_task"])
+    page.click("text=New version from this")
+    page.wait_for_selector("#task-form")
+    page.click("button[name=do][value=request]")
+    page.wait_for_url("**/confirm")
+    box = page.locator("section.replbox")
+    assert "leaves the catalog" in box.inner_text()
+    assert page.is_checked("label.check:has-text('windows-wua-scan ') input[name=move]")
+    assert page.is_disabled("label.check.off:has-text('win11-scan-pinned') input[name=move]")
+    assert "lists only the old version" in box.inner_text(), box.inner_text()
+    shot(page, "23b-task-confirm-replace")
 
     # The hostile log text is shown as text, never run.
     page.goto(base + "/logs?text=not+markup")

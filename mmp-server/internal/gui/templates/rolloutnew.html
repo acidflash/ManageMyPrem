@@ -1,12 +1,12 @@
 {{define "content"}}<h1>New rollout</h1>
 <form class="stack" method="post" action="/rollouts/new"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Name <input type="text" name="name" maxlength="255" required></label>
-<label>Task <select name="task" required>{{range .Data.Tasks}}<option value="{{.Digest}}">{{.ID}} {{.Version}} · {{.Risk}}{{if .Params}} · params: {{.Params}}{{end}}</option>{{end}}</select></label>
+<label>Task <select name="task" required>{{range .Data.Tasks}}<option value="{{.Digest}}">{{if .Name}}{{.Name}} – {{end}}{{.ID}} {{.Version}} · risk: {{.Risk}}{{if .Params}} · params: {{.Params}}{{end}}</option>{{end}}</select></label>
 <fieldset class="picker"><legend>Devices</legend><div class="devlist">{{range .Data.Devices}}<label class="pick"><input type="checkbox" name="device" value="{{.DeviceID}}"><span class="name">{{.Hostname}}</span><span class="muted">{{.OSFamily}} · {{join .Classes ","}}</span></label>{{end}}</div></fieldset>
 <label>Parameters, one name=value per line <textarea name="params"></textarea></label>
 <div class="row">
 <label>Authorization <select name="authorization"><option value="batch">batch (one approval per ring)</option><option value="none">none (tasks that need no approval)</option><option value="standing">standing</option></select></label>
-<label>Standing approval <select name="standing"><option value="">-</option>{{range .Data.Standing}}<option value="{{.StandingID}}">{{.Purpose}} ({{short .StandingID}})</option>{{end}}</select></label>
+<label>Standing approval <select name="standing"><option value="">-</option>{{range .Data.Standing}}<option value="{{.StandingID}}">{{.Purpose}}</option>{{end}}</select></label>
 </div>
 <div class="row">
 <label>Ring percent (ring 0, ring 1) <input type="text" name="ring_percent" value="5,25"></label>

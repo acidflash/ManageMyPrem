@@ -1,0 +1,23 @@
+{{define "content"}}{{$d := .Data}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/jobs">Jobs</a>{{if $d.PartOfHref}} › <a href="{{$d.PartOfHref}}">{{$d.PartOf}}</a> › {{$d.PartOfSub}}{{end}} › Batch</nav>
+<div class="titlebar"><h1>{{if $d.Label}}{{$d.Label}}{{else}}{{$d.Title}}{{end}}</h1>{{template "pill" $d.State}}{{if $d.Label}}<span class="unsigned">Label by {{$d.By}} · not signed</span>{{end}}</div>
+<p class="sub">{{if $d.Label}}{{$d.Title}} · {{end}}Batch {{template "id" $d.ID}}</p>
+<dl class="kvs">
+<div><dt>Task</dt><dd>{{$d.Task.Name}} <span class="sub mono">{{$d.Task.ID}} {{$d.Task.Version}}</span> <span class="sub">· risk: {{$d.Task.Risk}}</span></dd></div>
+<div><dt>Devices</dt><dd>{{$d.Count}}</dd></div>
+{{if $d.PartOfHref}}<div><dt>Part of</dt><dd><a href="{{$d.PartOfHref}}">{{$d.PartOf}}</a>, {{$d.PartOfSub}}</dd></div>{{end}}
+<div><dt>Requested by</dt><dd><span title="{{$d.ByRaw}}">{{$d.By}}</span>, {{ts $d.Created}}</dd></div>
+<div><dt>Approved by</dt><dd>{{range $d.Approvals}}{{.User}} ({{ts .At}}) {{else}}{{if eq $d.State "awaiting_approval"}}<span class="muted">nobody yet</span>{{else}}<span class="muted">–</span>{{end}}{{end}}</dd></div>
+{{if $d.Outside}}<div><dt>Windows</dt><dd>May start outside the maintenance windows</dd></div>{{end}}
+</dl>
+{{if eq $d.State "awaiting_approval"}}{{if .Can.approve}}<p><a class="button big" href="/approvals/{{$d.ID}}">Review the approval request</a></p>{{end}}{{end}}
+<h2>Its {{$d.Count}} jobs</h2>
+<p>{{range $d.Counts}}{{template "pill" .State}} × {{.N}} &nbsp; {{end}}</p>
+{{template "jobtable" $d.Jobs}}
+<h2>Cancel the whole batch</h2>
+{{if $d.NoCancel}}<p class="muted">{{$d.NoCancel}}</p>{{else}}
+<p class="muted">Cancels each of the {{$d.Open}} jobs that haven't ended: one not yet delivered is cancelled at once, a delivered one gets a CANCEL the device acts on. A single job is cancelled on its own page.</p>
+<form method="post" action="/batches/{{$d.ID}}/cancel" class="filters" data-confirm="Cancel every job of this batch?"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="batch">
+<label>Reason (audited) <input type="text" name="reason" maxlength="200" size="40"></label><button class="danger" type="submit">Cancel the whole batch</button></form>
+<p class="muted">Cancelling asks you to confirm it's you if your sign-in is older than 5 minutes.</p>{{end}}
+<details class="tech"><summary>Technical details (IDs and digests)</summary>
+<dl class="facts">{{range $d.Tech}}<dt>{{.K}}</dt><dd><span class="mono">{{.V}}</span> <button type="button" class="copy" data-copy="{{.V}}" aria-label="Copy {{.K}}">Copy</button></dd>{{end}}</dl></details>{{end}}

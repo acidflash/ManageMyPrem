@@ -16,7 +16,7 @@ var types = map[string]checker{
 	"POLICY": policy, "BASELINE": baseline, "DEVICE_RECORD": deviceRecord, "TASK": task, "CONFIG_ITEM": configItem,
 	"CATALOG": catalog, "REVOCATION": revocation, "JOB": job, "APPROVAL": approval, "STANDING_APPROVAL": standingApproval,
 	"SETTINGS": settings, "CANCEL": cancel, "RESULT": result, "INVENTORY": inventory, "LOGBATCH": logbatch,
-	"STATUS": status, "HEALTH": health,
+	"STATUS": status, "HEALTH": health, "ENROLL_PROOF": enrollProof,
 }
 
 // Built-in actions whose RESULT.structured has a schema in Common 5.14 (wua.scan and wua.install typed from the

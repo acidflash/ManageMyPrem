@@ -16,7 +16,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"mmp/client/actions"
 	"mmp/client/update"
@@ -115,9 +114,10 @@ func (a *Action) Run(ctx context.Context, req actions.Request) actions.Outcome {
 	if err != nil {
 		return failed("%v", err)
 	}
-	wd := filepath.Join(rd, "mmp-watchdog")
-	if runtime.GOOS == "windows" {
-		wd += ".exe"
+	// Linux: under /usr/lib/mmp, where SELinux lets systemd execute it (N391); Windows: in rollback/.
+	wd := a.Sys.WatchdogPath(a.Dir)
+	if err := os.MkdirAll(filepath.Dir(wd), 0o700); err != nil {
+		return failed("keep the watchdog: %v", err)
 	}
 	if err := update.CopyFile(self, wd); err != nil {
 		return failed("keep the watchdog: %v", err)

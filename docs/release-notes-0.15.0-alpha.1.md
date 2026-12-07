@@ -38,6 +38,7 @@ The client checks every signature itself.
 - The MSI is built with wixl and signed with a self-signed certificate (below), so Windows warns about the publisher.
 - Smart-card backends were tested on a few cards only: YubiKey PIV, one SmartPGP card and recorded YubiKey OpenPGP exchanges.
 - The design documents aren't published yet.
+- The server runs as root without systemd sandboxing (`INSTALL.md` 1.5) while it holds the device CA key and the job key and serves the enrollment, agent, package and admin listeners. Run it on a host of its own. The server TLS CA has no name constraints and its key stays on the server, so a browser that trusts it for the GUI trusts it for any name: trust it only on the machines you administer from.
 
 ## Verifying the downloads
 

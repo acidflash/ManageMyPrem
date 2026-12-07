@@ -1,29 +1,33 @@
-{{define "content"}}{{$d := .Data.Dev}}<h1>{{$d.Hostname}} <span class="muted mono">{{$d.DeviceID}}</span></h1>
-<table>
-<tr><th>State</th><td class="state-{{$d.State}}">{{$d.State}}</td><th>OS</th><td>{{$d.OSFamily}}</td><th>Classes</th><td>{{join $d.Classes ", "}}</td></tr>
-<tr><th>Record</th><td>v{{$d.RecordVersion}}</td><th>Client</th><td class="mono">{{$d.ClientVersion}}</td><th>Last seen</th><td>{{tsp $d.LastSeen}}</td></tr>
-<tr><th>Executor key</th><td class="mono" colspan="3">{{$d.ExecutorKeyID}} ({{$d.ExecutorAlg}})</td><th>Key storage</th><td>{{$d.KeyStorage}}</td></tr>
-<tr><th>Held versions</th><td class="mono" colspan="3">{{.Data.Held}}</td><th>Reboot pending</th><td>{{.Data.Reboot}}</td></tr>
-</table>
+{{define "content"}}{{$d := .Data.Dev}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/devices">Devices</a> › {{$d.Hostname}}</nav>
+<div class="titlebar"><h1>{{$d.Hostname}}</h1>{{template "pill" $d.State}}<a class="button big right" href="/jobs/new?device={{$d.DeviceID}}">New job for this device</a></div>
+<p class="sub">Device {{template "id" $d.DeviceID}} · <a href="/jobs?device={{$d.DeviceID}}">All its jobs</a> · <a href="/logs?device={{$d.DeviceID}}">Its logs</a></p>
 {{if $d.IsolationReasons}}<div class="note">Isolation checks that failed: {{join $d.IsolationReasons ", "}}</div>{{end}}
 {{if eq $d.KeyStorage "software"}}<div class="note">This device keeps its executor key in software, not in a TPM.</div>{{end}}
-<p><a class="button" href="/jobs/new?device={{$d.DeviceID}}">New job for this device</a> <a href="/jobs?device={{$d.DeviceID}}">All its jobs</a> · <a href="/logs?device={{$d.DeviceID}}">Its logs</a></p>
-<h2>Tags</h2>
-<p>{{range .Data.Tags}}<span class="mono">{{.}}</span> {{else}}<span class="muted">none</span>{{end}}</p>
+<dl class="kvs">
+<div><dt>OS</dt><dd>{{$d.OSFamily}}</dd></div>
+<div><dt>Classes</dt><dd>{{join $d.Classes ", "}}</dd></div>
+<div><dt>Client</dt><dd class="mono">{{$d.ClientVersion}}</dd></div>
+<div><dt>Last seen</dt><dd>{{tsp $d.LastSeen}}</dd></div>
+<div><dt>Restart pending</dt><dd>{{.Data.Reboot}}</dd></div>
+<div><dt>Key storage</dt><dd>{{$d.KeyStorage}}</dd></div>
+<div><dt>Record</dt><dd>v{{$d.RecordVersion}}</dd></div>
+<div><dt>Tags</dt><dd>{{range .Data.Tags}}<span class="mono">{{.}}</span> {{else}}<span class="muted">none</span>{{end}}</dd></div>
+</dl>
 {{if index .Can "manage-devices"}}<form class="filters" method="post" action="/devices/{{$d.DeviceID}}/tags"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label>Tag <input type="text" name="tag" maxlength="64" required></label>
-<label>Change <select name="op"><option value="tag">add</option><option value="untag">remove</option></select></label><button type="submit">Apply</button></form>{{end}}
-<h2>Certificates</h2>
-<table><tr><th>Serial</th><th>State</th><th>Source</th><th>Issued</th><th>Not after</th></tr>
-{{range $d.Certs}}<tr><td class="mono">{{.Serial}}</td><td class="state-{{.State}}">{{.State}}</td><td>{{.Source}}</td><td>{{ts .IssuedAt}}</td><td>{{ts .NotAfter}}</td></tr>{{end}}</table>
+<label>Tag <input type="text" name="tag" maxlength="64" size="14" required></label>
+<label>Change <select name="op"><option value="tag">add</option><option value="untag">remove</option></select></label><button type="submit" class="quiet">Apply</button></form>{{end}}
 <h2>Recent jobs</h2>{{template "jobtable" .Data.Jobs}}
 <h2>Recent log entries</h2>{{template "logtable" .Data.Logs}}
-<h2>Settings (effective)</h2>{{if .Data.SettingsE}}<div class="error">{{.Data.SettingsE}}</div>{{else}}<pre>{{.Data.Settings}}</pre><p class="muted">Where each value comes from:</p><pre>{{.Data.Sources}}</pre>{{end}}
+<h2>Certificates</h2>
+<table><thead><tr><th>State</th><th>Source</th><th>Issued</th><th>Not after</th><th>Serial</th></tr></thead><tbody>
+{{range $d.Certs}}<tr><td>{{template "pill" .State}}</td><td>{{.Source}}</td><td>{{ts .IssuedAt}}</td><td>{{ts .NotAfter}}</td><td>{{template "id" .Serial}}</td></tr>{{end}}</tbody></table>
+<h2>Settings (effective)</h2>{{if .Data.SettingsE}}<div class="error">{{.Data.SettingsE}}</div>{{else}}<pre>{{.Data.Settings}}</pre><details class="tech"><summary>Where each value comes from</summary><pre>{{.Data.Sources}}</pre></details>{{end}}
 <h2>Health (newest, {{ts .Data.HealthAt}})</h2><pre>{{if .Data.Health}}{{.Data.Health}}{{else}}none yet{{end}}</pre>
-<h2>Inventory (newest, {{ts .Data.InvAt}})</h2><pre>{{if .Data.Inventory}}{{.Data.Inventory}}{{else}}none yet{{end}}</pre>{{end}}
-{{define "jobtable"}}<table><tr><th>Job</th><th>Task</th><th>State</th><th>Mode</th><th>Origin</th><th>Not before</th></tr>
-{{range .}}<tr><td class="mono"><a href="/jobs/{{.ID}}">{{short .ID}}</a></td><td>{{.Task}}</td><td class="state-{{.State}}">{{.State}}</td><td>{{.Mode}}</td><td>{{.Origin}}</td><td>{{ts .NotBefore}}</td></tr>
-{{else}}<tr><td colspan="6" class="muted">none</td></tr>{{end}}</table>{{end}}
-{{define "logtable"}}<table><tr><th>Time</th><th>Host</th><th>Level</th><th>Source</th><th>Message</th></tr>
-{{range .}}<tr><td>{{ts .TS}}</td><td>{{.Host}}</td><td class="sev-{{.Level}}">{{.Level}}</td><td>{{.Source}}</td><td class="mono">{{.Message}}{{if ne .Fields "{}"}}<br><span class="muted">{{.Fields}}</span>{{end}}</td></tr>
-{{else}}<tr><td colspan="5" class="muted">none</td></tr>{{end}}</table>{{end}}
+<h2>Inventory (newest, {{ts .Data.InvAt}})</h2><pre>{{if .Data.Inventory}}{{.Data.Inventory}}{{else}}none yet{{end}}</pre>
+<details class="tech"><summary>Technical details (IDs and keys)</summary><dl class="facts">
+<dt>Device ID</dt><dd><span class="mono">{{$d.DeviceID}}</span> <button type="button" class="copy" data-copy="{{$d.DeviceID}}">Copy</button></dd>
+<dt>Executor key</dt><dd><span class="mono">{{$d.ExecutorKeyID}}</span> ({{$d.ExecutorAlg}})</dd>
+<dt>Held versions</dt><dd class="mono">{{.Data.Held}}</dd></dl></details>{{end}}
+{{define "logtable"}}<div class="scroll"><table><thead><tr><th>Time</th><th>Host</th><th>Level</th><th>Source</th><th>Message</th></tr></thead><tbody>
+{{range .}}<tr><td class="nowrap">{{ts .TS}}</td><td>{{.Host}}</td><td class="sev-{{.Level}}">{{.Level}}</td><td>{{.Source}}</td><td class="mono">{{.Message}}{{if ne .Fields "{}"}}<br><span class="muted">{{.Fields}}</span>{{end}}</td></tr>
+{{else}}<tr><td colspan="5" class="muted">none</td></tr>{{end}}</tbody></table></div>{{end}}

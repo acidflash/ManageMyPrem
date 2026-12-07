@@ -1,0 +1,37 @@
+{{define "content"}}{{$d := .Data.D}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/catalog">Catalog</a> › <a href="/catalog/requests">Signing requests</a> › {{$d.Title}}</nav>
+<div class="titlebar"><h1>{{if .Data.Task}}Sign {{$d.Title}} {{$d.Version}}{{else}}Add {{$d.Title}} {{$d.Version}} to the catalog{{end}}</h1>{{template "pill" $d.State}}</div>
+{{if not .Data.Open}}<div class="outcome tone-ok"><strong>Done.</strong> {{$d.Outcome}}
+<div class="btnrow"><a class="button" href="/catalog/{{$d.ObjectDigest}}">Open the task</a><a class="chip" href="/catalog">Catalog</a></div></div>
+{{else}}
+{{if .Data.Stale}}<div class="error"><strong>This request is out of date.</strong> Another catalog was imported after it was built, so CATALOG {{.Data.NextGen}} is taken and the import would refuse this one.
+{{if .Data.Task}}Turn it back into a draft and create the request again.{{else}}Cancel it and add the task to the catalog again.{{end}}</div>{{end}}
+<ol class="steps"><li class="done"><strong>Built</strong><div class="sub">{{ts $d.UpdatedAt}} by {{.Data.By}}</div></li>
+<li class="now"><strong>Download</strong><div class="sub">one file</div></li><li class="todo"><strong>Sign</strong><div class="sub">mmp-sign on your workstation</div></li>
+<li class="todo"><strong>Hand back</strong><div class="sub">checked, then imported</div></li></ol>
+<div class="cols"><div class="main cardlist">
+<div class="req"><div class="head"><h2>1. Download the request</h2></div><div class="body"><div class="act">
+<div class="btnrow"><a class="button big" href="/catalog/requests/{{$d.ID}}/file" download="{{.Data.File}}">Download {{.Data.File}}</a>
+<span class="muted">{{if eq .Data.Objects 2}}One file with both drafts: the task and the catalog that lists it.{{else if .Data.Task}}One file with the task's draft.{{else}}One file with the catalog's draft.{{end}}</span></div></div></div></div>
+<div class="req"><div class="head"><h2>2. Sign it on the workstation that has the signing key</h2></div><div class="body"><div class="act">
+<pre class="cmd">mmp-sign sign --key KEY {{.Data.File}}</pre>
+<div>KEY is your catalog signer key, as you give it to mmp-sign today: <span class="mono">file:PATH</span>, <span class="mono">yubikey</span> or <span class="mono">openpgp</span>.
+mmp-sign shows the review{{if eq .Data.Objects 2}} of the task and asks <span class="mono">Type yes to sign the task:</span>, then the review of the catalog and asks again. A no to the catalog leaves the task signed but not offered to devices{{else}} and asks for a yes{{end}}. It writes <span class="mono">{{.Data.SignedFile}}</span> next to the request.</div></div></div></div>
+<div class="req"><div class="head"><h2>3. Hand the signed file back</h2></div><div class="body"><div class="act">
+<form class="upload" method="post" action="/catalog/requests/{{$d.ID}}/upload" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label class="name" for="signed">The signed file ({{.Data.SignedFile}})</label>
+<div class="btnrow"><input id="signed" type="file" name="signed" accept=".mmpsigned,application/json" required><button class="big" type="submit">Check and import</button></div></form>
+<div class="muted">The server verifies every signature against your trust roots and imports only the objects of this request. A file that doesn't verify changes nothing, and the page says why. At most {{.Data.MaxKiB}} KiB.</div></div></div></div>
+</div>
+<div class="aside">
+<h2>In this request</h2>
+<dl class="facts">{{if .Data.Task}}<dt>TASK</dt><dd><span class="mono">{{$d.ItemID}} {{$d.Version}}</span><div>{{template "id" $d.ObjectDigest}}</div></dd>{{end}}
+{{if $d.CatalogDigest}}<dt>CATALOG {{.Data.NextGen}}</dt><dd>adds <span class="mono">{{$d.ItemID}} {{$d.Version}}</span>, replacing its older active version if there is one<div>{{template "id" $d.CatalogDigest}}</div></dd>
+{{else}}<dt>Catalog</dt><dd>not in this request</dd>{{end}}
+<dt>Built by</dt><dd>{{.Data.By}} <span class="unsigned">not signed</span></dd></dl>
+{{if $d.Moves}}<h2>Schedules at the import</h2>
+<ul class="plain">{{range $d.Moves}}<li><a href="/schedules/{{.ScheduleID}}">{{.Name}}</a>: {{if .Move}}moves to the new version{{else}}keeps the old version (alert “schedule task inactive”){{end}}</li>{{end}}</ul>
+<p class="sub">Chosen when the request was built; kept on this server, not signed. The old version's jobs that haven't started are cancelled at the import.</p>{{end}}
+<p class="sub">Only objects with exactly these digests can be imported through this page.</p>
+<form method="post" action="/catalog/requests/{{$d.ID}}/reopen" data-confirm="{{if .Data.Task}}Cancel this signing request and edit the draft again?{{else}}Cancel this signing request?{{end}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="quiet" type="submit">{{if .Data.Task}}Cancel the request and edit the draft{{else}}Cancel this request{{end}}</button></form>
+</div></div>{{end}}{{end}}

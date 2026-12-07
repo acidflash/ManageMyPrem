@@ -26318,6 +26318,105 @@
    },
    "input": {
     "payload": {
+     "csr_spki_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "token_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "type": "ENROLL_PROOF"
+   },
+   "name": "ENROLL_PROOF valid"
+  },
+  {
+   "expect": {
+    "code": "E_SCHEMA",
+    "path": "/csr_spki_sha256"
+   },
+   "input": {
+    "payload": {
+     "token_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "type": "ENROLL_PROOF"
+   },
+   "name": "ENROLL_PROOF missing csr_spki_sha256"
+  },
+  {
+   "expect": {
+    "code": "E_SCHEMA",
+    "path": "/token_sha256"
+   },
+   "input": {
+    "payload": {
+     "csr_spki_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "type": "ENROLL_PROOF"
+   },
+   "name": "ENROLL_PROOF missing token_sha256"
+  },
+  {
+   "expect": {
+    "code": "E_SCHEMA",
+    "path": "/token_sha256"
+   },
+   "input": {
+    "payload": {
+     "csr_spki_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "token_sha256": "sha256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+    },
+    "type": "ENROLL_PROOF"
+   },
+   "name": "ENROLL_PROOF token_sha256 upper-case hex"
+  },
+  {
+   "expect": {
+    "code": "E_SCHEMA",
+    "path": "/csr_spki_sha256"
+   },
+   "input": {
+    "payload": {
+     "csr_spki_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "token_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "type": "ENROLL_PROOF"
+   },
+   "name": "ENROLL_PROOF csr_spki_sha256 without prefix"
+  },
+  {
+   "expect": {
+    "code": "E_SCHEMA",
+    "path": "/hostname"
+   },
+   "input": {
+    "payload": {
+     "csr_spki_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "hostname": "h",
+     "token_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "type": "ENROLL_PROOF"
+   },
+   "name": "ENROLL_PROOF unknown member (no executor key or hostname in the proof)"
+  },
+  {
+   "expect": {
+    "code": "E_SCHEMA",
+    "path": ""
+   },
+   "input": {
+    "payload": [
+     {
+      "csr_spki_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "token_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    ],
+    "type": "ENROLL_PROOF"
+   },
+   "name": "ENROLL_PROOF not an object"
+  },
+  {
+   "expect": {
+    "code": "",
+    "path": ""
+   },
+   "input": {
+    "payload": {
      "boot": {
       "id": "6f1c2d9e-8a7b-4c3d-9e2f-1a2b3c4d5e6f",
       "time": 1763400000

@@ -691,7 +691,7 @@ func (e *Engine) classify(ctx context.Context, tx *sql.Tx, r *ro, d *devRow, now
 	}
 	switch {
 	case state == "cancelled":
-		d.set(Excluded, true, []string{"job cancelled by an admin"}, 0)
+		d.set(Excluded, true, []string{"job cancelled (by an admin, or because its task version was replaced)"}, 0)
 		return nil
 	case jobs.Terminal(state) && state != "finished":
 		d.set(Bad, true, []string{"job " + state}, 0)

@@ -68,6 +68,13 @@ type Executor struct {
 	// Dir is the state directory; Update the OS side of client.update (nil: no self-update on this client).
 	Dir    string
 	Update update.System
+	// WatchdogSelf, when set (Linux), is this executor's binary: a confirmed update replaces the watchdog copy with
+	// it, so the watchdog that later timer runs start is one that disarms (N391; a copy left by 0.14 or earlier
+	// never stops the timer).
+	WatchdogSelf string
+	// AgentArtifactDir is where the agent downloads artifacts (Windows: <data>\agent\artifacts). provide_artifact
+	// takes only <AgentArtifactDir>\<job_id>.bin, a regular file (security review finding #1); "" refuses it.
+	AgentArtifactDir string
 	// EgressControl is mmp-egress's control socket (Linux); "" leaves the egress rules alone.
 	EgressControl string
 	// AgentSID is the MMPAgent service SID (Windows): the agent's CNG TLS keys are made usable by it (N173).
@@ -303,6 +310,12 @@ func (x *Executor) Handle(ctx context.Context, op string, body json.RawMessage) 
 		return x.Versions()
 	case ipc.OpExecutorKey: // enrollment (LLD Client 3): before any DEVICE_RECORD
 		return x.Key.Public(), nil
+	case ipc.OpEnrollProof: // enrollment (Common 10.1, review finding #3)
+		var req ipc.EnrollProofReq
+		if err := decode(body, &req); err != nil {
+			return nil, err
+		}
+		return x.EnrollProof(&req)
 	case ipc.OpCancelJob:
 		var req ipc.CancelJobReq
 		if err := decode(body, &req); err != nil {

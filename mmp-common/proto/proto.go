@@ -176,8 +176,11 @@ type EnrollRequest struct {
 	Token       string              `json:"token"`
 	CSRPEM      string              `json:"csr_pem"`
 	ExecutorKey payload.ExecutorKey `json:"executor_key"`
-	OSFamily    string              `json:"os_family"`
-	Hostname    string              `json:"hostname"`
+	// ExecutorProof is the ENROLL_PROOF envelope signed by ExecutorKey over the CSR's public key and the token
+	// (Common 10.1, security review finding #3). Required.
+	ExecutorProof json.RawMessage `json:"executor_proof"`
+	OSFamily      string          `json:"os_family"`
+	Hostname      string          `json:"hostname"`
 }
 
 // EnrollResponse is the 202 answer to POST /v1/enroll.

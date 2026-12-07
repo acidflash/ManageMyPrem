@@ -24,13 +24,14 @@ import (
 func TestListAndShow(t *testing.T) {
 	f := fixture.New(t) // one active device, hostname "test"
 	ctx := context.Background()
-	svc := &enroll.Service{DB: f.DB}
+	svc := &enroll.Service{DB: f.DB, InstallationID: f.Installation}
 	enroll := func(host, osf string) string { // an approved enrollment: a pending device waiting for its record
-		pub, _, _ := ed25519.GenerateKey(rand.Reader)
+		pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 		tok, _, _ := svc.CreateToken(ctx, "t", 0, []string{"lab"}, "")
 		_, csr := fixture.NewCSR(t)
 		er, err := svc.Enroll(ctx, proto.EnrollRequest{Token: tok, CSRPEM: csr, OSFamily: osf, Hostname: host,
-			ExecutorKey: payload.ExecutorKey{KeyID: ids.Ed25519KeyID(pub), Alg: "ed25519", Pub: envelope.B64.EncodeToString(pub)}}, "10.0.0.1")
+			ExecutorKey:   payload.ExecutorKey{KeyID: ids.Ed25519KeyID(pub), Alg: "ed25519", Pub: envelope.B64.EncodeToString(pub)},
+			ExecutorProof: fixture.EnrollProof(t, f.Installation, priv, csr, tok)}, "10.0.0.1")
 		if err != nil {
 			t.Fatal(err)
 		}

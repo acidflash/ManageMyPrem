@@ -24,6 +24,7 @@ import (
 	"mmp/client/agent/tlsid"
 	"mmp/client/internal/cngkey"
 	"mmp/client/trust"
+	"mmp/common/envelope"
 	"mmp/common/ipc"
 	"mmp/common/payload"
 	"mmp/common/proto"
@@ -164,8 +165,15 @@ func (e *Enrollment) step(ctx context.Context) (*tlsid.Identity, time.Duration, 
 		key.discard(e.IPC)
 		return nil, 0, err
 	}
-	req := proto.EnrollRequest{Token: strings.TrimSpace(string(tok)), CSRPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})),
-		ExecutorKey: ek, OSFamily: e.OSFamily, Hostname: e.Hostname}
+	token := strings.TrimSpace(string(tok))
+	// Review finding #3: the executor proves it holds the executor key, bound to this CSR and token.
+	var proof ipc.EnrollProofResp
+	if err := e.IPC.Call(ipc.OpEnrollProof, ipc.EnrollProofReq{CSR: envelope.B64.EncodeToString(der), Token: token}, &proof); err != nil {
+		key.discard(e.IPC)
+		return nil, 5 * time.Second, fmt.Errorf("executor enrollment proof: %w", err)
+	}
+	req := proto.EnrollRequest{Token: token, CSRPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})),
+		ExecutorKey: ek, ExecutorProof: proof.Envelope, OSFamily: e.OSFamily, Hostname: e.Hostname}
 	code, body, err := do(ctx, c, http.MethodPost, e.url("enroll"), req, nil)
 	if err != nil {
 		key.discard(e.IPC)

@@ -72,7 +72,7 @@ func TestStepUpRoutesResumable(t *testing.T) {
 		t.Fatalf("found only %d step-up-guarded handlers: %v", len(guarded), guarded)
 	}
 	fill := strings.NewReplacer("{id}", "01a21bab-92e1-796c-a9cc-195157c0abbc", "{kind}", "policy",
-		"{hash}", strings.Repeat("ab", 32), "{action}", "x")
+		"{hash}", strings.Repeat("ab", 32), "{action}", "x", "{digest}", "sha256:"+strings.Repeat("ab", 32))
 	for h := range guarded {
 		rs := routes[h]
 		if len(rs) == 0 {

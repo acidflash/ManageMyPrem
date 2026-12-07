@@ -1,8 +1,9 @@
 {{define "content"}}<h1>Audit log</h1>
 <form class="filters" method="get" action="/audit">
-<label>Actor starts with <input type="text" name="actor" value="{{.Data.Q.actor}}"></label>
+<label>Actor starts with (as stored, e.g. user:…) <input type="text" name="actor" value="{{.Data.Q.actor}}"></label>
 <label>Action starts with <input type="text" name="action" value="{{.Data.Q.action}}"></label>
-<label>Object starts with <input type="text" name="ref" value="{{.Data.Q.ref}}"></label>
+<label>Object ID starts with <input type="text" name="ref" value="{{.Data.Q.ref}}"></label>
 <button class="quiet" type="submit">Filter</button></form>
-<table><tr><th>Seq</th><th>Time</th><th>Actor</th><th>Action</th><th>Object</th><th>Data</th></tr>
-{{range .Data.Rows}}<tr><td>{{.Seq}}</td><td>{{.TS}}</td><td class="mono">{{.Actor}}</td><td>{{.Action}}</td><td class="mono">{{.Ref}}</td><td class="mono">{{.Data}}</td></tr>{{else}}<tr><td colspan="6" class="muted">none</td></tr>{{end}}</table>{{end}}
+<div class="scroll"><table><thead><tr><th>Seq</th><th>Time</th><th>Who</th><th>Action</th><th>About</th><th>Data</th></tr></thead><tbody>
+{{range .Data.Rows}}<tr><td>{{.Seq}}</td><td class="nowrap">{{tss .TS}}</td><td title="{{.Actor}}">{{if .ActorHref}}<a href="{{.ActorHref}}">{{.ActorName}}</a>{{else}}{{.ActorName}}{{end}}</td><td class="mono">{{.Action}}</td>
+<td>{{if .RefHref}}<a href="{{.RefHref}}">{{.RefName}}</a>{{else if .RefName}}{{.RefName}}{{end}}{{if .Ref}}<div class="sub">{{template "id" .Ref}}</div>{{end}}</td><td class="mono">{{.Data}}</td></tr>{{else}}<tr><td colspan="6" class="muted">none</td></tr>{{end}}</tbody></table></div>{{end}}

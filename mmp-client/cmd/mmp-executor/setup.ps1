@@ -126,6 +126,10 @@ foreach ($n in 'MMPExecutor', 'MMPAgent') {
     Invoke-Sc @('sidtype', $n, 'unrestricted')
     Invoke-Sc @('failure', $n, 'reset=', '86400', 'actions=', 'restart/5000/restart/5000/restart/5000')
 }
+# Security review finding #1: the agent keeps only SeChangeNotifyPrivilege. Without SeImpersonatePrivilege a token it
+# could get from a SYSTEM client (a pipe or share it serves) is no use to it. Set on every install and upgrade; applies
+# from the service's next start.
+Invoke-Sc @('privs', 'MMPAgent', 'SeChangeNotifyPrivilege')
 # NT SERVICE\MMPAgent exists from here on (the service SID).
 Invoke-Icacls @("$Data\trust.json", '/inheritance:r', '/grant:r', "${SY}:F", "${BA}:F", 'NT SERVICE\MMPAgent:R')
 Invoke-Icacls @("$Data\agent", '/inheritance:r', '/grant:r', "${SY}:(OI)(CI)F", 'NT SERVICE\MMPAgent:(OI)(CI)F')

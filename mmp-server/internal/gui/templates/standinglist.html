@@ -1,7 +1,7 @@
 {{define "content"}}<h1>Standing approvals</h1>
 <p class="muted">Drafts are created with <span class="mono">mmp-admin standing create</span> and signed on the Approvals page or with mmp-approve.</p>
-<form class="filters" method="get" action="/standing"><label>State <select name="state"><option value="">all</option>{{range $s := (list "pending" "active" "not_yet_valid" "expired" "revoked")}}<option{{if eq $s $.Data.State}} selected{{end}}>{{$s}}</option>{{end}}</select></label><button class="quiet" type="submit">Filter</button></form>
-<table><tr><th>ID</th><th>State</th><th>Signed</th><th>Today</th><th>Valid (UTC)</th><th>Tasks</th><th>Scope</th><th>Created by</th><th>Purpose</th></tr>
-{{range .Data.Rows}}<tr><td class="mono"><a href="/standing/{{.StandingID}}">{{.StandingID}}</a></td><td class="state-{{.State}}">{{.State}}</td><td>{{.Signatures}} of {{.Required}}</td><td>{{.UsedToday}} of {{.MaxPerDay}}</td>
-<td>{{ts .ValidFrom}} .. {{ts .ValidUntil}}</td><td>{{join .Tasks ", "}}</td><td>{{.Scope}}</td><td>{{.CreatedBy}}</td><td>{{.Purpose}}</td></tr>
-{{else}}<tr><td colspan="9" class="muted">none</td></tr>{{end}}</table>{{end}}
+<div class="chips">{{range $s := (list "" "pending" "active" "not_yet_valid" "expired" "revoked")}}<a class="chip{{if eq $s $.Data.State}} on{{end}}" href="/standing{{if $s}}?state={{$s}}{{end}}">{{if $s}}{{phrase $s}}{{else}}All{{end}}</a>{{end}}</div>
+<div class="scroll"><table><thead><tr><th>Purpose</th><th>State</th><th>Tasks</th><th>Scope</th><th>Valid</th><th>Used today</th><th>Created by</th><th>ID</th></tr></thead><tbody>
+{{range .Data.Rows}}<tr><td><a class="strong" href="/standing/{{.StandingID}}">{{.Purpose}}</a></td><td>{{template "pill" .State}}<div class="sub">signed {{.Signatures}} of {{.Required}}</div></td>
+<td>{{join .Tasks ", "}}</td><td>{{.Scope}}</td><td>{{ts .ValidFrom}} – {{ts .ValidUntil}}</td><td>{{.UsedToday}} of {{.MaxPerDay}}<div class="sub">per device, UTC day</div></td><td title="{{.CreatedBy}}">{{.By}}</td><td class="nowrap">{{template "id" .StandingID}}</td></tr>
+{{else}}<tr><td colspan="8" class="muted">none</td></tr>{{end}}</tbody></table></div>{{end}}

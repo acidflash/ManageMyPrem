@@ -1,5 +1,4 @@
-{{define "content"}}<h1>Rollouts</h1>
-<p><a class="button" href="/rollouts/new">New rollout</a></p>
-<table><tr><th>Name</th><th>ID</th><th>State</th><th>Ring</th><th>Devices</th><th>Created</th></tr>
-{{range .Data}}<tr><td><a href="/rollouts/{{.ID}}">{{.Name}}</a></td><td class="mono">{{.ID}}</td><td class="state-{{.State}}">{{.State}}</td><td>{{.CurrentRing}}</td><td>{{.Devices}}</td><td>{{.CreatedAt}}</td></tr>
-{{else}}<tr><td colspan="6" class="muted">none</td></tr>{{end}}</table>{{end}}
+{{define "content"}}<div class="titlebar"><h1>Rollouts</h1><a class="button big right" href="/rollouts/new">New rollout</a></div>
+<div class="scroll"><table><thead><tr><th>Name</th><th>State</th><th>Current ring</th><th>Devices</th><th>Created</th><th>ID</th></tr></thead><tbody>
+{{range .Data}}<tr><td><a class="strong" href="/rollouts/{{.ID}}">{{.Name}}</a></td><td>{{template "pill" .State}}</td><td>ring {{.CurrentRing}}</td><td>{{.Devices}}</td><td class="nowrap">{{tss .CreatedAt}}</td><td class="nowrap">{{template "id" .ID}}</td></tr>
+{{else}}<tr><td colspan="6" class="muted">none</td></tr>{{end}}</tbody></table></div>{{end}}

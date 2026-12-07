@@ -10,9 +10,9 @@ The server-side admin CLI (LLD Server 2.1), run as root on the server. Every com
 | `pki init --out DIR --name HOST...` | Server TLS CA, server certificate, device CA | 5 |
 | `trust-file …` | The client's `trust.json` | 2a |
 | `export policy\|baseline\|task\|catalog\|revocation\|checkpoint\|client-update …` | A draft for `mmp-sign`. `export policy --browser-origin URL --browser-approvals KIND --downgrade-ack` allows approvals in the GUI for KIND (simple mode only; refused in hardened mode, Common 6.4) | 2a, 7, 8, 11a |
-| `import FILE...` / `import-history [--accept-tail] FILE` | Signed objects from `mmp-sign` / its history export | 2a, 8 |
+| `import FILE...` / `import-history [--accept-tail] FILE` | Signed objects from `mmp-sign` / its history export. A CATALOG that takes a task version out is followed up at once (N385, `docs/gui-builder.md`): the old version's jobs that haven't started are cancelled, its rollouts paused, and its schedules keep it with the alert `schedule_task_inactive` (only a builder request moves schedules). Without the job key the worker does it | 2a, 8, 0.15.0-alpha.4 |
 | `user add\|role\|registration-code\|list` | Local users, roles, approver key registration codes | 2b |
-| `role list [--json]` / `role bind\|unbind --name USER --role ROLE` | Roles with their permissions and every binding with its source (`direct`, `oidc_group`); add or remove a direct binding. `bind` (and `user role`) refuse a role with approve, manage-users or manage-devices for a totp-level OIDC user (8.1). Audited | 11b |
+| `role list [--json]` / `role bind\|unbind --name USER --role ROLE` | Roles with their permissions and every binding with its source (`direct`, `oidc_group`); add or remove a direct binding. `bind` (and `user role`) refuse a role with approve, manage-users, manage-devices or author for a totp-level OIDC user (8.1). Audited | 11b |
 | `oidc list [--json]` | The configured providers (level, sync, redirect URI), the group mappings, the OIDC users with their groups, last sign-in and review flag | 11b |
 | `oidc map\|unmap --provider P --group G --role R` | A group → role mapping (Entra: the group's object ID; Keycloak: the group name). A totp-level provider can't map a role with a step-up action. The bindings of the provider's users change at once, from their last groups. Audited | 11b |
 | `oidc sync` | The 6-hourly directory sync now (Graph for Entra, the admin API for Keycloak) and the 90-day disable of unseen OIDC users; it decrypts the client secret with `systemd-creds` (root) | 11b |
@@ -38,5 +38,5 @@ The server-side admin CLI (LLD Server 2.1), run as root on the server. Every com
 
 Admin API (`/admin/v1`, a signed-in session): `GET standing-approvals[?state=]`, `GET standing-approvals/{id}`, `GET schedules` and `GET schedules/{id or name}` return the same views as JSON (N298). `POST /admin/v1/jobs/{id}/cancel` and `POST /admin/v1/batches/{id}/cancel` cancel with a step-up (N301).
 
-The web GUI (slice 11a) runs on the same listener as the admin API (`https://SERVER:9443/`) and covers these views and most actions in the browser; signing stays in `mmp-sign` and `mmp-approve`.
+The web GUI (slice 11a) runs on the same listener as the admin API (`https://SERVER:9443/`) and covers these views and most actions in the browser; signing stays in `mmp-sign` and `mmp-approve`. A task can be written in the GUI and sent to `mmp-sign` as one signing request (`docs/gui-builder.md`).
 

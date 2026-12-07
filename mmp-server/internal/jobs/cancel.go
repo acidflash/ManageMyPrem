@@ -76,6 +76,11 @@ func (c *Canceller) CancelJobs(ctx context.Context, jobIDs []string, actor, reas
 	return out, err
 }
 
+// CancelTx is CancelJobs in the caller's transaction (N385: the follow-up of a catalog that replaced a task version).
+func (c *Canceller) CancelTx(ctx context.Context, tx *sql.Tx, jobIDs []string, actor, reason string) ([]CancelOutcome, error) {
+	return c.cancelTx(ctx, tx, jobIDs, actor, reason)
+}
+
 func (c *Canceller) cancelTx(ctx context.Context, tx *sql.Tx, jobIDs []string, actor, reason string) ([]CancelOutcome, error) {
 	var out []CancelOutcome
 	pending := map[string][]int{} // device → indexes in out

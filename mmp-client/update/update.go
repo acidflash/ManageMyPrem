@@ -31,7 +31,7 @@ const (
 const (
 	StateFile     = "update.json"
 	PackagesDir   = "packages" // installed.<ext> + installed.json: the package the client was installed from
-	RollbackDir   = "rollback" // the previous package and the watchdog (a copy of the previous executor)
+	RollbackDir   = "rollback" // the previous package (and on Windows the watchdog, a copy of the previous executor)
 	InstalledInfo = "installed.json"
 )
 
@@ -182,9 +182,22 @@ type System interface {
 	// Reinstall installs pkg and waits for it (the watchdog's rollback); an older version than the installed one
 	// must be accepted.
 	Reinstall(pkg string) error
-	// Arm makes the watchdog run until Disarm (Windows: the scheduled task; Linux: the packaged timer runs always).
+	// WatchdogPath is where client.update keeps the copy of the running executor that serves as the watchdog
+	// (Windows: rollback\mmp-watchdog.exe in the state directory; Linux: LinuxWatchdog, N391).
+	WatchdogPath(stateDir string) string
+	// Arm makes the watchdog run until Disarm (Windows: the scheduled task; Linux: mmp-watchdog.timer).
 	Arm(watchdog string) error
 	Disarm() error
+}
+
+// disarm stops the watchdog once there is nothing left for it, then looks at update.json again: an update armed
+// between this run's Load and its Disarm is armed again, so it never runs unguarded.
+func disarm(dir string, sys System) error {
+	err := sys.Disarm()
+	if s, lerr := Load(dir); lerr == nil && s != nil && !s.Final() {
+		return sys.Arm(sys.WatchdogPath(dir))
+	}
+	return err
 }
 
 // Watchdog is one watchdog run (step 6) at time now. It returns what it did, for the log.
@@ -194,10 +207,10 @@ func Watchdog(dir string, sys System, now int64) (string, error) {
 		return "", err
 	}
 	if s == nil {
-		return "no update", sys.Disarm()
+		return "no update", disarm(dir, sys)
 	}
 	if s.Final() {
-		return "update " + s.Phase, sys.Disarm()
+		return "update " + s.Phase, disarm(dir, sys)
 	}
 	if s.Phase == Armed && now < s.Deadline {
 		return fmt.Sprintf("waiting for %s to confirm (%d s left)", s.To, s.Deadline-now), nil
@@ -222,7 +235,7 @@ func Watchdog(dir string, sys System, now int64) (string, error) {
 			if err := Save(dir, s); err != nil {
 				return "", err
 			}
-			return s.Note, sys.Disarm()
+			return s.Note, disarm(dir, sys)
 		}
 	}
 	why := "no previous package kept"
@@ -233,12 +246,13 @@ func Watchdog(dir string, sys System, now int64) (string, error) {
 	if err := Save(dir, s); err != nil {
 		return "", err
 	}
-	return s.Note, sys.Disarm()
+	return s.Note, disarm(dir, sys)
 }
 
 // Confirm is step 6's first branch, run by the executor when it runs version and has had an IPC round trip with
 // the agent: an armed update to that version becomes confirmed, the new package is kept as the installed one and the
-// watchdog is disarmed. It reports whether it confirmed anything.
+// watchdog is disarmed. It reports whether it confirmed anything; a failed disarm is reported with ok true (the
+// update is confirmed all the same, and the watchdog disarms itself on its next run).
 func Confirm(dir, version string, sys System, now int64) (bool, error) {
 	s, err := Load(dir)
 	if err != nil || s == nil || s.Phase != Armed || s.To != version {

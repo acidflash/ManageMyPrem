@@ -1,15 +1,25 @@
-{{define "content"}}<h1>New job</h1>
+{{define "content"}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/jobs">Jobs</a> › New job</nav>
+<h1>New job</h1>
 {{if not .Data.CanCreate}}<div class="error">This server process has no job key (config keys.job): jobs can't be created here.</div>{{end}}
 <p class="muted">One device creates a job; several devices create a batch, approved once (LLD Server 7.3). Change and privileged tasks wait for an approval unless they run under a standing approval.</p>
-<form class="stack" method="post" action="/jobs/new"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label>Task <select name="task" required>{{range .Data.Tasks}}<option value="{{.Digest}}">{{.ID}} {{.Version}} · {{.Risk}} · {{.Name}}{{if .Params}} · params: {{.Params}}{{end}}</option>{{end}}</select></label>
+<form id="job-form" class="stack" method="post" action="/jobs/new"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="field"><label class="name" for="label">Label <span class="opt">(optional)</span></label>
+<input id="label" type="text" name="label" maxlength="{{.Data.MaxLabel}}" placeholder="For example: Check pending updates before the database upgrade">
+<div class="preview"><span class="sub">Will be listed as</span><div class="as" id="listed-as">–</div><div class="sub" id="listed-note">No label: named from the task and the device.</div></div></div>
+<div class="field"><label class="name" for="task">Task</label>
+<select id="task" name="task" required>{{range .Data.Tasks}}<option value="{{.Digest}}" data-name="{{if .Name}}{{.Name}}{{else}}{{.ID}}{{end}}">{{if .Name}}{{.Name}} – {{end}}{{.ID}} {{.Version}} · risk: {{.Risk}}{{if .Params}} · params: {{.Params}}{{end}}</option>{{end}}</select></div>
 <fieldset class="picker"><legend>Devices</legend><div class="devlist">{{range .Data.Devices}}<label class="pick"><input type="checkbox" name="device" value="{{.DeviceID}}"{{if eq .DeviceID $.Data.Device}} checked{{end}}><span class="name">{{.Hostname}}</span><span class="muted">{{.OSFamily}} · {{join .Classes ","}}</span></label>{{end}}</div></fieldset>
-<label>Parameters, one name=value per line <textarea name="params"></textarea></label>
-<div class="row">
-<label>Not before (UTC, empty = now) <input type="text" name="not_before" placeholder="2026-11-25T02:10"></label>
-<label>Validity, seconds <input type="text" name="validity" value="3600"></label>
-<label>Standing approval <select name="standing"><option value="">none</option>{{range .Data.Standing}}<option value="{{.StandingID}}">{{.Purpose}} ({{short .StandingID}})</option>{{end}}</select></label>
+<div class="field"><label class="name" for="params">Parameters <span class="opt">(one name=value per line)</span></label><textarea id="params" name="params"></textarea></div>
+<div class="row3">
+<div class="field"><label class="name" for="nb">Start no earlier than</label>
+<input id="nb" type="datetime-local" name="not_before" data-utc-field="nb-utc" data-utc-text="nb-text" data-empty="Empty = now">
+<input id="nb-utc" type="hidden" name="not_before_utc"><div class="sub">Your time zone: <span class="tzname">UTC</span></div><div class="sub" id="nb-text">Empty = now</div></div>
+<div class="field"><label class="name" for="validity">Must start within</label>
+<select id="validity" name="validity"><option value="3600">1 hour</option><option value="10800">3 hours</option><option value="28800">8 hours</option><option value="86400">24 hours</option><option value="604800">7 days</option></select>
+<div class="sub">After that the job expires unstarted</div></div>
+<div class="field"><label class="name" for="standing">Standing approval</label>
+<select id="standing" name="standing"><option value="">None – ask an approver</option>{{range .Data.Standing}}<option value="{{.StandingID}}">{{.Purpose}}</option>{{end}}</select></div>
 </div>
 <label class="check"><input type="checkbox" name="outside_window"><span>May start outside the maintenance windows (the approval must say so, D25)</span></label>
-<div><button type="submit"{{if not .Data.CanCreate}} disabled{{end}}>Create</button></div>
+<div class="btnrow"><button class="big" type="submit"{{if not .Data.CanCreate}} disabled{{end}}>Create job</button><a class="chip" href="/jobs">Cancel</a></div>
 </form>{{end}}

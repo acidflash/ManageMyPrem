@@ -62,12 +62,29 @@ func (x *Executor) AuthorizeArtifact(req *ipc.AuthorizeArtifactReq) (*ipc.Author
 	return &ipc.AuthorizeArtifactResp{URL: want, AllowedOrigins: allowed, MaxBytes: MaxArtifactBytes, ExpiresAt: exp}, nil
 }
 
+// agentArtifactPath is the only file provide_artifact reads for a job: <AgentArtifactDir>/<job_id>.bin, the name the
+// agent downloads to. The path is built here, never taken from the agent: a path from the agent opened as SYSTEM
+// could be a named pipe or a UNC path, whose server would get the executor's token (security review finding #1).
+func (x *Executor) agentArtifactPath(jobID, given string) (string, bool) {
+	if x.AgentArtifactDir == "" {
+		return "", false
+	}
+	want := filepath.Join(x.AgentArtifactDir, jobID+".bin")
+	return want, samePath(filepath.Clean(given), want)
+}
+
 // ProvideArtifact is provide_artifact (4.4 step 4): the agent's file is copied into the executor's staging
-// directory first and only the copy is verified.
+// directory first and only the copy is verified. Only the agent's own download file is read (agentArtifactPath),
+// opened as a regular local file without following links (openAgentArtifact).
 func (x *Executor) ProvideArtifact(req *ipc.ProvideArtifactReq) (*ipc.ProvideArtifactResp, error) {
 	t, _, err := x.artifactJob(req.JobID)
 	if err != nil {
 		return nil, err
+	}
+	src, ok := x.agentArtifactPath(req.JobID, req.Path)
+	if !ok {
+		x.Log.Printf("provide_artifact %s: path %q refused (only %s)", req.JobID, req.Path, src)
+		return &ipc.ProvideArtifactResp{Refusal: "E_ARTIFACT"}, nil
 	}
 	sum, err := artifact.SHA256(t.Artifact)
 	if err != nil {
@@ -82,7 +99,7 @@ func (x *Executor) ProvideArtifact(req *ipc.ProvideArtifactReq) (*ipc.ProvideArt
 		return nil, err
 	}
 	dst := filepath.Join(dir, req.JobID+"."+ext)
-	if err := copyLimited(req.Path, dst+".part", MaxArtifactBytes); err != nil {
+	if err := copyLimited(src, dst+".part", MaxArtifactBytes); err != nil {
 		os.Remove(dst + ".part")
 		x.Log.Printf("provide_artifact %s: %v", req.JobID, err)
 		return &ipc.ProvideArtifactResp{Refusal: "E_ARTIFACT"}, nil
@@ -110,8 +127,9 @@ func (x *Executor) ProvideArtifact(req *ipc.ProvideArtifactReq) (*ipc.ProvideArt
 }
 
 // copyLimited copies the agent's file. The path is the agent's: only a regular file is read, never a symlink, a FIFO
-// or a device. A FIFO with no writer would block the open, and with it the IPC server (it handles one request at a
-// time), so the open doesn't block (openNoBlock) and the opened file is checked again to be the one that was checked.
+// or a device. openAgentArtifact opens it without following links and without blocking on a FIFO (which would block
+// the IPC server: it handles one request at a time), and the opened file is checked again to be the one that was
+// checked.
 func copyLimited(src, dst string, max int64) error {
 	fi, err := os.Lstat(src)
 	if err != nil {
@@ -120,7 +138,7 @@ func copyLimited(src, dst string, max int64) error {
 	if !fi.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a regular file (%s)", src, fi.Mode().Type())
 	}
-	in, err := openNoBlock(src)
+	in, err := openAgentArtifact(src)
 	if err != nil {
 		return err
 	}
@@ -173,11 +191,15 @@ func (x *Executor) confirmUpdate() {
 	}
 	ok, err := update.Confirm(x.Dir, Version, x.Update, x.Now())
 	if err != nil {
-		x.Log.Printf("update confirmation: %v", err)
-		return
+		x.Log.Printf("update confirmation: %v", err) // with ok: confirmed, only the disarm failed
 	}
 	if ok {
 		x.Log.Printf("update to %s confirmed", Version)
+		if x.WatchdogSelf != "" {
+			if err := update.CopyFile(x.WatchdogSelf, x.Update.WatchdogPath(x.Dir)); err != nil {
+				x.Log.Printf("refreshing the update watchdog: %v", err)
+			}
+		}
 		if err := x.Store.Contract(); err != nil {
 			x.Log.Printf("contracting migrations: %v", err)
 		}

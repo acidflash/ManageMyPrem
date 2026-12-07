@@ -4,6 +4,8 @@ ManageMyPrem (MMP) manages Linux and Windows machines remotely: it runs scripts 
 
 Website: [myprem.eu/managemyprem](https://myprem.eu/managemyprem/)
 
+Get started with the GUI: [myprem.eu/managemyprem/get-started-gui](https://myprem.eu/managemyprem/get-started-gui/)
+
 - **Nothing runs unless it is signed.** Tasks and the trust policy are signed offline with keys that never touch the server: a key file, or a hardware key (YubiKey PIV or an OpenPGP card). Each client checks every signature against the trust root it was installed with. The server proposes; the client enforces.
 - **People approve changes.** Jobs that change a machine need an approval made with a FIDO2 security key, in the web GUI or with `mmp-approve`. Standing approvals and schedules cover routine work, within limits you sign.
 - **Clients pull, never listen.** The agent polls the server over mutual TLS. A separate executor runs the work in a sandbox, under maintenance windows, quotas and egress rules.
@@ -21,7 +23,7 @@ Website: [myprem.eu/managemyprem](https://myprem.eu/managemyprem/)
 
 ## Status
 
-**Alpha (0.15.0-alpha.1), for testing only.** See `docs/release-notes-0.15.0-alpha.1.md` and `INSTALL.md`. Vulnerabilities: `SECURITY.md`.
+**Alpha (0.15.0-alpha.7), for testing only.** See `docs/release-notes-0.15.0-alpha.7.md` and `INSTALL.md`. Vulnerabilities: `SECURITY.md`.
 
 The design documents are kept outside this repository for now.
 

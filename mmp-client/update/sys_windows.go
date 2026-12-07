@@ -24,6 +24,11 @@ const TaskName = `\MMP\Watchdog`
 
 func (w *Windows) Ext() string { return "msi" }
 
+// WatchdogPath is rollback\mmp-watchdog.exe in the executor's state directory (unchanged by N391).
+func (w *Windows) WatchdogPath(stateDir string) string {
+	return filepath.Join(stateDir, RollbackDir, "mmp-watchdog.exe")
+}
+
 func (w *Windows) msiArgs(pkg string) []string {
 	return []string{"/i", pkg, "/qn", "/norestart", "/l*v", filepath.Join(w.LogDir, "msiexec-"+strings.TrimSuffix(filepath.Base(pkg), ".msi")+".log")}
 }

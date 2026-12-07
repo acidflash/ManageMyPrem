@@ -838,6 +838,7 @@ TYPES = {
     "CATALOG": CATALOG, "REVOCATION": REVOCATION, "JOB": JOB, "APPROVAL": APPROVAL, "STANDING_APPROVAL": STANDING_APPROVAL,
     "SETTINGS": SETTINGS, "CANCEL": CANCEL, "RESULT": RESULT, "INVENTORY": INVENTORY, "LOGBATCH": LOGBATCH,
     "STATUS": STATUS, "HEALTH": HEALTH,
+    "ENROLL_PROOF": Obj({"csr_spki_sha256": req(DIGEST), "token_sha256": req(DIGEST)}),  # Common 10.1, review finding #3
     # RESULT.structured of built-in actions (Common 5.14), checked by action name
     "structured/health.collect": Obj(dict(HEALTH_SAMPLE), [one_of_load]), "structured/service.status": SERVICE_STATUS,
     "structured/system.reboot": SYSTEM_REBOOT, "structured/winget.upgrade": WINGET_UPGRADE,

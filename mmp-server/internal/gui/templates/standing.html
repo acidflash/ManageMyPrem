@@ -1,15 +1,21 @@
-{{define "content"}}{{$v := .Data.V}}<h1>Standing approval <span class="mono">{{$v.StandingID}}</span></h1>
-<table>
-<tr><th>Purpose</th><td colspan="3">{{$v.Purpose}}</td></tr>
-<tr><th>State</th><td class="state-{{$v.State}}">{{$v.State}} (signatures {{$v.Signatures}} of {{$v.Required}})</td><th>Digest</th><td class="mono">{{$v.Digest}}</td></tr>
-<tr><th>Valid</th><td>{{ts $v.ValidFrom}} .. {{ts $v.ValidUntil}}</td><th>Quota</th><td>{{$v.MaxPerDay}} jobs per device per UTC day (today at most {{$v.UsedToday}} on one device)</td></tr>
-<tr><th>Scope</th><td>{{$v.Scope}}</td><th>Windows</th><td>{{if $v.Windows}}{{join $v.Windows ", "}} (the job must start inside one){{else}}any maintenance window of the device's classes{{end}}</td></tr>
-<tr><th>Created by</th><td colspan="3">{{$v.CreatedBy}}</td></tr>
-</table>
-{{if eq $v.State "pending"}}{{if .Can.approve}}<p><a class="button" href="/approvals/{{$v.StandingID}}">Review and sign</a></p>{{end}}{{end}}
-<h2>Tasks</h2><table><tr><th>Task</th><th>Versions</th><th>param_constraints</th></tr>{{range .Data.Tasks}}<tr><td>{{.ID}}</td><td class="mono">{{.Digests}}</td><td class="mono">{{.Constraints}}</td></tr>{{end}}</table>
-<h2>Signed by</h2><ul class="list">{{range $v.SignedBy}}<li>{{.User}} <span class="mono muted">{{.UserID}}</span> at {{.At}}</li>{{else}}<li class="muted">nobody yet</li>{{end}}</ul>
-<h2>Used by</h2><ul class="list">{{range $v.Schedules}}<li>schedule <a href="/schedules/{{.ID}}">{{.Name}}</a> ({{.State}})</li>{{end}}{{range $v.Rollouts}}<li>rollout <a href="/rollouts/{{.ID}}">{{.Name}}</a> ({{.State}})</li>{{end}}</ul>
-<h2>Usage (last 14 days)</h2><table><tr><th>UTC day</th><th>Device</th><th>Jobs</th></tr>{{range $v.UsageDays}}<tr><td>{{.Day}}</td><td>{{.Host}}</td><td>{{.Jobs}} of {{$v.MaxPerDay}}</td></tr>{{else}}<tr><td colspan="3" class="muted">none</td></tr>{{end}}</table>
-<h2>Recent jobs</h2><table><tr><th>Job</th><th>Device</th><th>State</th><th>Not before</th><th>Origin</th></tr>
-{{range $v.RecentJobs}}<tr><td class="mono"><a href="/jobs/{{.JobID}}">{{short .JobID}}</a></td><td>{{.Host}}</td><td class="state-{{.State}}">{{.State}}</td><td>{{ts .NotBefore}}</td><td>{{.Origin}}</td></tr>{{else}}<tr><td colspan="5" class="muted">none</td></tr>{{end}}</table>{{end}}
+{{define "content"}}{{$v := .Data.V}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/standing">Standing approvals</a> › {{$v.Purpose}}</nav>
+<div class="titlebar"><h1>{{$v.Purpose}}</h1>{{template "pill" $v.State}}{{if eq $v.State "pending"}}{{if .Can.approve}}<a class="button big right" href="/approvals/{{$v.StandingID}}">Review and sign</a>{{end}}{{end}}</div>
+<p class="sub">Standing approval {{template "id" $v.StandingID}} · signed {{$v.Signatures}} of {{$v.Required}}</p>
+<div class="cols"><section class="main">
+<h2>Tasks it covers</h2><table><thead><tr><th>Task</th><th>Versions</th><th>Parameter limits</th></tr></thead><tbody>{{range .Data.Tasks}}<tr><td class="strong">{{.ID}}</td><td class="mono">{{.Digests}}</td><td class="mono">{{.Constraints}}</td></tr>{{end}}</tbody></table>
+<h2>Used by</h2><ul class="list">{{range $v.Schedules}}<li>Schedule <a href="/schedules/{{.ID}}">{{.Name}}</a> ({{.State}})</li>{{end}}{{range $v.Rollouts}}<li>Rollout <a href="/rollouts/{{.ID}}">{{.Name}}</a> ({{.State}})</li>{{end}}</ul>
+<h2>Recent jobs</h2><table><thead><tr><th>Device</th><th>State</th><th>Starts</th><th>Origin</th><th>ID</th></tr></thead><tbody>
+{{range $v.RecentJobs}}<tr><td><a class="strong" href="/jobs/{{.JobID}}">{{.Host}}</a></td><td>{{template "pill" .State}}</td><td class="nowrap">{{ts .NotBefore}}</td><td>{{.Origin}}</td><td class="nowrap">{{template "id" .JobID}}</td></tr>{{else}}<tr><td colspan="5" class="muted">none</td></tr>{{end}}</tbody></table>
+<h2>Usage (last 14 days)</h2><table><thead><tr><th>UTC day</th><th>Device</th><th>Jobs</th></tr></thead><tbody>{{range $v.UsageDays}}<tr><td>{{.Day}}</td><td>{{.Host}}</td><td>{{.Jobs}} of {{$v.MaxPerDay}}</td></tr>{{else}}<tr><td colspan="3" class="muted">none</td></tr>{{end}}</tbody></table>
+</section>
+<aside class="aside"><h2>About this approval</h2>
+<dl class="facts">
+<dt>Valid</dt><dd>{{ts $v.ValidFrom}} – {{ts $v.ValidUntil}}</dd>
+<dt>Scope</dt><dd>{{$v.Scope}}</dd>
+<dt>Windows</dt><dd>{{if $v.Windows}}{{join $v.Windows ", "}} (the job must start inside one){{else}}any maintenance window of the device's classes{{end}}</dd>
+<dt>Quota</dt><dd>{{$v.MaxPerDay}} jobs per device per UTC day<div class="sub">today at most {{$v.UsedToday}} on one device</div></dd>
+<dt>Signed by</dt><dd>{{range $v.SignedBy}}<div><span title="{{.UserID}}">{{.User}}</span> <span class="sub">{{tss .At}}</span></div>{{else}}<span class="muted">nobody yet</span>{{end}}</dd>
+<dt>Created by</dt><dd title="{{$v.CreatedBy}}">{{.Data.By}}</dd>
+</dl>
+<details class="tech"><summary>Technical details</summary><dl class="facts"><dt>Standing ID</dt><dd class="mono">{{$v.StandingID}}</dd><dt>Digest</dt><dd class="mono">{{$v.Digest}}</dd></dl></details>
+</aside></div>{{end}}

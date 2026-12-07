@@ -1,0 +1,92 @@
+{{define "content"}}{{$t := .Data.T}}{{$d := .Data.D}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/catalog">Catalog</a> › Task draft</nav>
+<div class="titlebar"><h1>{{if $t.Name}}{{$t.Name}}{{else}}New task{{end}}</h1><span class="pill tone-idle">Draft · not signed</span></div>
+<p class="note">This page only builds a draft. No device accepts the task until it is signed with mmp-sign and listed in a signed catalog.</p>
+{{if .Data.Saved}}<div class="flash">{{.Data.Saved}}</div>{{end}}
+{{if .Data.Problems}}<div class="error"><strong>Fix these first:</strong><ul>{{range .Data.Problems}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+<div class="cols">
+<form id="task-form" class="stack main wide" method="post" action="/catalog/drafts/{{$d.ID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<h2>1. What it is</h2>
+<div class="row3">
+<div class="field"><label class="name" for="name">Name</label><input id="name" type="text" name="name" value="{{$t.Name}}" maxlength="200" placeholder="List a folder (Windows)"></div>
+<div class="field"><label class="name" for="task_id">Task ID</label><input id="task_id" class="mono" type="text" name="task_id" value="{{$t.TaskID}}" maxlength="64" placeholder="lab.win.listdir" data-suggest-from="name">
+<div class="sub">Lower-case letters, digits, dots, - and _. The same ID for every version of the task.</div></div>
+<div class="field narrow"><label class="name" for="version">Version</label><input id="version" type="text" name="version" value="{{$t.Version}}" maxlength="32"></div>
+</div>
+<div class="field"><label class="name" for="description">Description <span class="opt">(optional)</span></label><input id="description" type="text" name="description" value="{{$t.Description}}" maxlength="500"></div>
+
+<h2>2. Where it runs</h2>
+<fieldset class="picker"><legend>Operating systems, each with the oldest version the task is for (empty = any)</legend><div class="oslist">
+{{range .Data.OS}}<div class="osrow"><label class="check"><input type="checkbox" name="os_{{.Family}}"{{if .On}} checked{{end}}><span>{{.Family}}</span></label>
+<label class="hide" for="osv_{{.Family}}">Oldest {{.Family}} version</label><input id="osv_{{.Family}}" type="text" name="osv_{{.Family}}" value="{{.MinVersion}}" maxlength="32" placeholder="{{if .Hint}}{{.Hint}}{{else}}any{{end}}"></div>{{end}}
+</div></fieldset>
+<div class="field narrow"><label class="name" for="interpreter">Script language</label>
+<select id="interpreter" name="interpreter">{{range list "powershell" "bash" "sh"}}<option value="{{.}}"{{if eq . $t.Interpreter}} selected{{end}}>{{if eq . "powershell"}}PowerShell (Windows){{else}}{{.}} (Linux){{end}}</option>{{end}}</select></div>
+
+<h2>3. Script</h2>
+<div class="field"><label class="hide" for="body">Script</label><div class="sub">A parameter arrives as <span class="mono">$MMP.params.NAME</span> in PowerShell and as <span class="mono">$MMP_P_NAME</span> (the name in capitals) in bash and sh. With JSON output, write the result as JSON to the file named in <span class="mono">MMP_RESULT</span>. What the script prints is kept as output.</div>
+<textarea id="body" class="code" name="body" rows="16" spellcheck="false" autocapitalize="off" autocomplete="off">{{$t.Body}}</textarea>
+<div class="sub">{{.Data.Lines}} lines, {{.Data.Bytes}} bytes (at most 256 KiB). The signer sees every line in the mmp-sign review.</div></div>
+
+<h2>4. Parameters</h2>
+<p class="sub">What the person who creates a job may fill in. The device checks every value against its rule before the script starts.</p>
+<input type="hidden" name="prows" value="{{len .Data.Rows}}">
+{{range $i, $r := .Data.Rows}}<fieldset class="param" data-kind="{{$r.Kind}}"><legend class="hide">Parameter {{add $i 1}}</legend>
+{{if eq $r.Kind "list"}}<input type="hidden" name="p{{$i}}_name" value="{{$r.Name}}"><input type="hidden" name="p{{$i}}_kind" value="list">
+<div class="prow"><div><span class="strong mono">{{$r.Name}}</span><div class="sub">{{$r.Rule}}</div></div><button class="quiet" type="submit" name="p{{$i}}_remove" value="1">Remove</button></div>
+{{else}}<div class="prow">
+<div class="field"><label class="name" for="p{{$i}}_name">Name</label><input id="p{{$i}}_name" class="mono" type="text" name="p{{$i}}_name" value="{{$r.Name}}" maxlength="64" placeholder="path"></div>
+<div class="field"><label class="name" for="p{{$i}}_kind">Kind</label><select id="p{{$i}}_kind" name="p{{$i}}_kind" data-param-kind>{{range $.Data.Kinds}}<option value="{{index . 0}}"{{if eq (index . 0) $r.Kind}} selected{{end}}>{{index . 1}}</option>{{end}}</select></div>
+<div class="field"><label class="name" for="p{{$i}}_default">Default <span class="opt">(optional)</span></label><input id="p{{$i}}_default" type="text" name="p{{$i}}_default" value="{{$r.Default}}" maxlength="4096"></div>
+<label class="check"><input type="checkbox" name="p{{$i}}_required"{{if $r.Required}} checked{{end}}><span>Must be given</span></label>
+<button class="quiet" type="submit" name="p{{$i}}_remove" value="1">Remove</button>
+</div>
+<div class="prow limits">
+<div class="field k-text k-winpath k-linuxpath k-pattern"><label class="name" for="p{{$i}}_maxlen">Longest value (characters)</label><input id="p{{$i}}_maxlen" type="text" name="p{{$i}}_maxlen" value="{{$r.MaxLen}}" inputmode="numeric" placeholder="200"></div>
+<div class="field k-number"><label class="name" for="p{{$i}}_min">Lowest</label><input id="p{{$i}}_min" type="text" name="p{{$i}}_min" value="{{$r.Min}}" inputmode="numeric" placeholder="0"></div>
+<div class="field k-number"><label class="name" for="p{{$i}}_max">Highest</label><input id="p{{$i}}_max" type="text" name="p{{$i}}_max" value="{{$r.Max}}" inputmode="numeric" placeholder="1000"></div>
+<div class="field k-choice grow"><label class="name" for="p{{$i}}_choices">Choices, one per line</label><textarea id="p{{$i}}_choices" name="p{{$i}}_choices" rows="3">{{$r.Choices}}</textarea></div>
+<div class="field k-pattern grow"><label class="name" for="p{{$i}}_pattern">Pattern (RE2; the whole value must match)</label><input id="p{{$i}}_pattern" class="mono" type="text" name="p{{$i}}_pattern" value="{{if eq $r.Kind "pattern"}}{{$r.Pattern}}{{end}}" maxlength="1000"></div>
+</div>
+{{if $r.Rule}}<div class="sub">Rule in the task: {{$r.Rule}}</div>{{end}}{{end}}
+</fieldset>{{else}}<p class="muted">No parameters.</p>{{end}}
+<div class="btnrow"><button class="quiet" type="submit" name="add_param" value="1">Add a parameter</button></div>
+
+<h2>5. How it behaves</h2>
+<fieldset class="picker"><legend>Risk</legend>
+<label class="pick choice"><input type="radio" name="risk" value="read-only"{{if eq $t.Risk "read-only"}} checked{{end}}><span><strong>Read-only</strong> · looks, changes nothing. Runs as the unprivileged account.</span></label>
+<label class="pick choice"><input type="radio" name="risk" value="change"{{if eq $t.Risk "change"}} checked{{end}}><span><strong>Change</strong> · changes the device. A job needs an approval unless your BASELINE says otherwise.</span></label>
+<label class="pick choice"><input type="radio" name="risk" value="privileged"{{if eq $t.Risk "privileged"}} checked{{end}}><span><strong>Privileged</strong> · the strictest rules of your POLICY and BASELINE.</span></label>
+</fieldset>
+<div class="row3">
+<div class="field"><label class="name" for="run_as">Runs as</label><select id="run_as" name="run_as"><option value="unprivileged"{{if eq $t.RunAs "unprivileged"}} selected{{end}}>The unprivileged account</option><option value="system"{{if eq $t.RunAs "system"}} selected{{end}}>System (root / LocalSystem)</option></select></div>
+<div class="field"><label class="name" for="network">Network</label><select id="network" name="network"><option value="none"{{if eq $t.Network "none"}} selected{{end}}>None</option><option value="repo-egress"{{if eq $t.Network "repo-egress"}} selected{{end}}>The package repositories (egress rules)</option></select></div>
+<div class="field"><label class="name" for="reboot">Restart</label><select id="reboot" name="reboot">{{range list "never" "may" "always"}}<option value="{{.}}"{{if eq . $t.Reboot}} selected{{end}}>{{if eq . "never"}}Never{{else if eq . "may"}}May restart the device{{else}}Always restarts the device{{end}}</option>{{end}}</select></div>
+</div>
+<div class="row3">
+<div class="field"><label class="name" for="timeout_s">Stop after (seconds)</label><input id="timeout_s" type="text" name="timeout_s" value="{{$t.TimeoutS}}" inputmode="numeric"></div>
+<div class="field"><label class="name" for="output">Result</label><select id="output" name="output"><option value="json"{{if eq $t.Output.Format "json"}} selected{{end}}>JSON written to MMP_RESULT</option><option value="text"{{if eq $t.Output.Format "text"}} selected{{end}}>Text only (what the script prints)</option></select></div>
+</div>
+<label class="check"><input type="checkbox" name="idempotent"{{if $t.Idempotent}} checked{{end}}><span>Safe to run again (running it twice gives the same state)</span></label>
+
+<h2>6. Catalog</h2>
+<label class="check"><input type="checkbox" name="add_to_catalog"{{if $d.AddToCatalog}} checked{{end}}><span><strong>Add it to the catalog in the same signing round</strong> · runnable as soon as the signed file is back. A newer version replaces the older one.</span></label>
+<div class="sub">Without the tick only the task is signed. It waits as “Not active” until you add it to the catalog from its page.</div>
+
+<div class="btnrow formend"><button class="big" type="submit" name="do" value="request">Save and continue to the signing request</button>
+<button class="quiet" type="submit" name="do" value="save">Save draft</button><a class="chip" href="/catalog">Back to the catalog</a></div>
+</form>
+
+<div class="aside">
+<h2>Before it can be signed</h2>
+{{with .Data.Report}}{{if .Problems}}<ul class="checks">{{range .Problems}}<li><span class="pill tone-warn">To do</span> {{.}}</li>{{end}}</ul>
+{{else}}<ul class="checks"><li><span class="pill tone-ok">OK</span> Matches the TASK schema and its rules</li><li><span class="pill tone-ok">OK</span> {{$t.TaskID}} {{$t.Version}} is not imported yet</li>
+<li><span class="pill tone-ok">OK</span> mmp-sign's own check of the draft passes</li></ul>{{end}}
+{{range .Notes}}<p class="sub">{{.}}</p>{{end}}
+{{if .Effective}}<h2>Who signs</h2><dl class="facts"><dt>Counts as</dt><dd>{{.Effective}}</dd><dt>Signatures</dt><dd>{{.Needed}} catalog signer{{if gt .Needed 1}}s{{end}} (POLICY {{.Policy}})</dd>
+<dt>Catalog signers</dt><dd>{{join .Signers ", "}}</dd></dl>{{end}}
+{{if .Replaces}}<h2>Replaces</h2>{{range .Replaces}}<p>Version {{.Version}} leaves the catalog.{{if .Schedules}} Schedules that use it: {{join .Schedules ", "}}.{{end}}{{if .Rollouts}} Rollouts that use it: {{join .Rollouts ", "}}.{{end}}</p>{{end}}{{end}}
+{{else}}<p class="muted">Fix the form first; then this box says what the schema and mmp-sign's check make of the task.</p>{{end}}
+<p class="sub">The script is not run or tested here.</p>
+<form method="post" action="/catalog/drafts/{{$d.ID}}/discard" data-confirm="Discard this draft?"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="quiet" type="submit">Discard this draft</button></form>
+</div>
+</div>{{end}}

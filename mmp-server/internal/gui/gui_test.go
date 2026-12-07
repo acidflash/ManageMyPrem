@@ -4,6 +4,7 @@
 package gui_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -577,6 +579,36 @@ func TestFlows(t *testing.T) {
 	if !strings.Contains(body, "job created (ready)") || !strings.Contains(body, id) {
 		t.Fatalf("job page:\n%s", body)
 	}
+	// A label (29 Nov 2026): stored next to the job, shown as the job's name and marked as unsigned; it is in no
+	// signed object and the approval requests mmp-approve reads don't carry it.
+	resp, _ = b.post("/jobs/new", url.Values{"task": {w.f.Tasks["lab.uptime"]}, "device": {w.f.DeviceID}, "validity": {"600"},
+		"label": {"  Check uptime <b>before</b> the upgrade "}}, nil, false)
+	lid := path.Base(strings.SplitN(resp.Header.Get("Location"), "?", 2)[0])
+	var stored string
+	var env []byte
+	w.f.DB.QueryRow("SELECT label, envelope FROM jobs WHERE job_id = ?", lid).Scan(&stored, &env)
+	if stored != "Check uptime <b>before</b> the upgrade" || bytes.Contains(env, []byte("Check uptime")) {
+		t.Fatalf("label stored as %q; in the signed envelope: %v", stored, bytes.Contains(env, []byte("Check uptime")))
+	}
+	if _, lb := b.get("/jobs/" + lid); !strings.Contains(lb, "<h1>Check uptime &lt;b&gt;before&lt;/b&gt; the upgrade</h1>") || !strings.Contains(lb, "· not signed</span>") {
+		t.Fatal("job page: the label isn't the heading, escaped and marked as not signed")
+	}
+	if _, lb := b.get("/jobs?q=before"); !strings.Contains(lb, lid) || strings.Contains(lb, id) {
+		t.Fatal("job list: the text filter doesn't find the job by its label")
+	}
+	if r2, _ := b.post("/jobs/new", url.Values{"task": {w.f.Tasks["lab.uptime"]}, "device": {w.f.DeviceID}, "label": {strings.Repeat("x", 121)}}, nil, false); r2.StatusCode != 400 {
+		t.Fatalf("a 121-character label: %d", r2.StatusCode)
+	}
+	if r2, _ := b.post("/jobs/new", url.Values{"task": {w.f.Tasks["lab.uptime"]}, "device": {w.f.DeviceID}, "label": {"two\nlines"}}, nil, false); r2.StatusCode != 400 {
+		t.Fatalf("a label with a line break: %d", r2.StatusCode)
+	}
+	// A whole ID in the search box goes straight to the page; a name lists the hits.
+	if r2, _ := b.get("/search?q=" + lid); r2.StatusCode != 303 || r2.Header.Get("Location") != "/jobs/"+lid {
+		t.Fatalf("search by ID: %d %s", r2.StatusCode, r2.Header.Get("Location"))
+	}
+	if _, sb := b.get("/search?q=Check+uptime"); !strings.Contains(sb, `href="/jobs/`+lid+`"`) {
+		t.Fatal("search by label finds nothing")
+	}
 	// The creator is shown by name, with the ID as the tooltip.
 	if _, dash := b.get("/"); !strings.Contains(dash, `<td title="user:`+admin.id+`">olle</td>`) {
 		t.Fatal("dashboard: the creator isn't shown by name")
@@ -584,7 +616,7 @@ func TestFlows(t *testing.T) {
 	b.post("/jobs/"+id+"/cancel", url.Values{"reason": {"gui test"}}, nil, false)
 
 	_, body = b.get("/jobs/" + id)
-	if !strings.Contains(body, "Cancelled by user:"+admin.id) {
+	if !strings.Contains(body, `Cancelled by <span title="user:`+admin.id+`">olle</span>`) { // by name, the stored actor as the tooltip
 		t.Fatal("cancel not shown")
 	}
 	resp, body = b.post("/enrollment/tokens", url.Values{"expires": {"2h"}, "classes": {"lab"}, "note": {"gui"}}, nil, false)

@@ -1,6 +1,6 @@
 # Security policy
 
-ManageMyPrem is in **alpha** (0.15.0-alpha.1). It is published for testing and review; don't use it to manage production machines yet.
+ManageMyPrem is in **alpha** (0.15.0-alpha.7). It is published for testing and review; don't use it to manage production machines yet.
 
 ## Reporting a vulnerability
 

@@ -188,6 +188,10 @@ var cancel = obj{members: m("device_id", req(tUUID), "job_ids", req(arr{item: tU
 
 // ---- 5.13 executor-signed types
 
+// enrollProof is ENROLL_PROOF (Common 10.1, review finding #3): the executor's signature binding its key to the
+// agent's CSR and the enrollment token, so a token holder can't enroll with another device's executor key.
+var enrollProof = obj{members: m("csr_spki_sha256", req(tDigest), "token_sha256", req(tDigest))}
+
 func stateIn(states ...string) func(map[string]any) bool {
 	return func(o map[string]any) bool {
 		s, _ := o["state"].(string)

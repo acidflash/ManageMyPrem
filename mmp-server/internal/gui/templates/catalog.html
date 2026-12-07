@@ -1,5 +1,9 @@
-{{define "content"}}<h1>Catalog</h1>
+{{define "content"}}<div class="titlebar"><h1>Catalog</h1>
+{{if .Can.author}}<div class="right btnrow"><form class="inline" method="post" action="/catalog/drafts"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="big" type="submit">New task</button></form></div>{{end}}</div>
 <p class="muted">Tasks and configuration items as imported (signed with mmp-sign). Active = in the newest CATALOG.</p>
-<table><tr><th>Item</th><th>Version</th><th>Kind</th><th>Effective risk</th><th>Active</th><th>Since generation</th><th>Digest</th></tr>
-{{range .Data}}<tr><td><a href="/catalog/{{.Digest}}">{{.ID}}</a></td><td>{{.Version}}</td><td>{{.Kind}}</td><td>{{.Risk}}</td><td>{{if .Active}}yes{{else}}<span class="muted">no</span>{{end}}</td><td>{{.Gen}}</td><td class="mono">{{.Digest}}</td></tr>
-{{else}}<tr><td colspan="7" class="muted">none</td></tr>{{end}}</table>{{end}}
+<div class="scroll"><table><thead><tr><th>Name</th><th>Kind</th><th>Effective risk</th><th>In use</th><th>Since generation</th><th>Digest</th></tr></thead><tbody>
+{{range .Data.Items}}<tr><td><a class="strong" href="/catalog/{{.Digest}}">{{.Name}}</a><div class="sub mono">{{.ID}} {{.Version}}</div></td><td>{{.Kind}}</td><td>{{.Risk}}</td><td>{{if .Active}}<span class="pill tone-ok">Active</span>{{else}}<span class="pill tone-idle">Not active</span>{{end}}</td><td>{{.Gen}}</td><td class="nowrap">{{template "id" .Digest}}</td></tr>
+{{else}}<tr><td colspan="6" class="muted">none</td></tr>{{end}}</tbody></table></div>
+{{if .Can.author}}<h2 id="drafts">Drafts and signing requests</h2>
+<p class="muted">Written here, not signed. A draft becomes a task when a catalog signer signs it with mmp-sign and the signed file is handed back.</p>
+{{template "draftrows" .Data.Drafts}}{{end}}{{end}}

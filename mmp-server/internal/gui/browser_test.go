@@ -181,6 +181,17 @@ func TestBrowser(t *testing.T) {
 		TZ: "Europe/Stockholm", StandingID: sa.StandingID, Rule: settings.Rule{DeviceIDs: []string{hosts["WS2025-HOST"], hosts["WIN11-HOST"]}}}, "admin:root"); err != nil {
 		t.Fatal(err)
 	}
+	// N385: a schedule whose standing approval lists only this version of the scan task can't move to a new version.
+	pin, _, err := (&standingstore.Store{DB: f.DB, InstallationID: f.Installation}).Create(ctx, payload.StandingApproval{
+		Tasks: []payload.StandingTask{{TaskID: "lab.wua.scan", TaskDigests: []string{f.Tasks["lab.wua.scan"]}}}, DeviceIDs: []string{hosts["WIN11-HOST"]},
+		MaxJobsPerDevicePerDay: 1, Purpose: "WIN11 only: this scan version", ValidUntil: now + 30*86400}, "admin:root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scheduler.Put(ctx, f.DB, scheduler.Schedule{Name: "win11-scan-pinned", TaskDigest: f.Tasks["lab.wua.scan"], RRule: "FREQ=WEEKLY;BYDAY=SU;BYHOUR=6",
+		TZ: "Europe/Stockholm", StandingID: pin.StandingID, Rule: settings.Rule{DeviceIDs: []string{hosts["WIN11-HOST"]}}}, "admin:root"); err != nil {
+		t.Fatal(err)
+	}
 	(&scheduler.Engine{DB: f.DB, Creator: cr, Now: time.Now}).Tick(ctx)
 	if _, err := api.Rollouts.Create(ctx, rollout.CreateRequest{Name: "uptime check", TaskDigest: f.Tasks["lab.uptime"],
 		DeviceIDs: []string{hosts["ubuntu-host"], hosts["rhel-host"], hosts["WS2025-HOST"], hosts["WIN11-HOST"]}, Auth: "none", CreatedBy: "user:" + u.ID}); err != nil {
@@ -197,7 +208,7 @@ func TestBrowser(t *testing.T) {
 	os.MkdirAll(shots, 0o755)
 	conf := map[string]any{"base": base, "user": "ada", "credential_id": base64.StdEncoding.EncodeToString(a.CredentialID),
 		"private_key": base64.StdEncoding.EncodeToString(a.PKCS8), "rp_id": "localhost", "approve_job": pending, "device": hosts["WIN11-HOST"], "job_device": hosts["ubuntu-host"],
-		"task": f.Tasks["lab.uptime"], "standing": sa.StandingID, "shots": shots}
+		"task": f.Tasks["lab.uptime"], "batch_task": f.Tasks["lab.wua.scan"], "standing": sa.StandingID, "shots": shots}
 	cb, _ := json.Marshal(conf)
 	confPath := filepath.Join(dir, "conf.json")
 	os.WriteFile(confPath, cb, 0o600)

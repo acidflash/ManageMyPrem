@@ -29,6 +29,8 @@ import (
 	"mmp/client/agent"
 	"mmp/client/agent/tlsid"
 	"mmp/client/trust"
+	"mmp/common/devtrust"
+	"mmp/common/enrollproof"
 	"mmp/common/envelope"
 	"mmp/common/ids"
 	"mmp/common/payload"
@@ -93,10 +95,13 @@ func csrPEM(t *testing.T) (*ecdsa.PrivateKey, string) {
 
 // enrollStub enrolls a stubbed device through the listener with its own executor key: token, request, approval, the
 // record signed with mmp-approve, the certificate; it writes the agent identity to dir and returns the device ID.
-func (h *enrollHarness) enrollStub(t *testing.T, host, osFamily string, ek payload.ExecutorKey, dir string) string {
+func (h *enrollHarness) enrollStub(t *testing.T, host, osFamily string, priv ed25519.PrivateKey, dir string) string {
+	pub := priv.Public().(ed25519.PublicKey)
+	ek := payload.ExecutorKey{KeyID: ids.Ed25519KeyID(pub), Alg: "ed25519", Pub: envelope.B64.EncodeToString(pub)}
 	k, csr := csrPEM(t)
-	code, body := h.raw(t, "POST", "enroll", proto.EnrollRequest{Token: h.token("--class", "lab"), CSRPEM: csr, ExecutorKey: ek,
-		OSFamily: osFamily, Hostname: host}, "")
+	tok := h.token("--class", "lab")
+	code, body := h.raw(t, "POST", "enroll", proto.EnrollRequest{Token: tok, CSRPEM: csr, ExecutorKey: ek,
+		ExecutorProof: enrollProof(t, h.tf.InstallationID, priv, csr, tok), OSFamily: osFamily, Hostname: host}, "")
 	var er proto.EnrollResponse
 	if json.Unmarshal([]byte(body), &er); code != 202 {
 		t.Fatalf("enroll %s: %d %s", host, code, body)
@@ -121,11 +126,27 @@ func (h *enrollHarness) enrollStub(t *testing.T, host, osFamily string, ek paylo
 	return id
 }
 
-func newEnrollRequest(t *testing.T, tok, host string) proto.EnrollRequest {
-	pub, _, _ := ed25519.GenerateKey(nil)
+// enrollProof is a stub executor's ENROLL_PROOF (review finding #3).
+func enrollProof(t *testing.T, installation string, priv ed25519.PrivateKey, csrPEM, tok string) json.RawMessage {
+	t.Helper()
+	blk, _ := pem.Decode([]byte(csrPEM))
+	csr, err := enrollproof.ParseCSR(blk.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := devtrust.Sign(enrollproof.Type, installation, enrollproof.For(csr, tok), priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
+func (h *enrollHarness) newEnrollRequest(t *testing.T, tok, host string) proto.EnrollRequest {
+	pub, priv, _ := ed25519.GenerateKey(nil)
 	_, csr := csrPEM(t)
 	return proto.EnrollRequest{Token: tok, CSRPEM: csr, OSFamily: "ubuntu", Hostname: host,
-		ExecutorKey: payload.ExecutorKey{KeyID: ids.Ed25519KeyID(pub), Alg: "ed25519", Pub: envelope.B64.EncodeToString(pub)}}
+		ExecutorKey:   payload.ExecutorKey{KeyID: ids.Ed25519KeyID(pub), Alg: "ed25519", Pub: envelope.B64.EncodeToString(pub)},
+		ExecutorProof: enrollProof(t, h.tf.InstallationID, priv, csr, tok)}
 }
 
 // enrollE2E: the refusals (an expired and a revoked token, a server whose CA isn't the pinned one, a rejected
@@ -136,7 +157,7 @@ func enrollE2E(t *testing.T, h *enrollHarness) *enrolled {
 	// An expired and a revoked token: 403 E_ENROLL_TOKEN.
 	exp := h.token("--expires", "1s")
 	time.Sleep(1100 * time.Millisecond)
-	if code, body := h.raw(t, "POST", "enroll", newEnrollRequest(t, exp, "late"), ""); code != 403 || !strings.Contains(body, proto.ErrEnrollToken) {
+	if code, body := h.raw(t, "POST", "enroll", h.newEnrollRequest(t, exp, "late"), ""); code != 403 || !strings.Contains(body, proto.ErrEnrollToken) {
 		t.Fatalf("expired token: %d %s", code, body)
 	}
 	rev := h.token("--class", "lab")
@@ -149,7 +170,7 @@ func enrollE2E(t *testing.T, h *enrollHarness) *enrolled {
 	if out := e.run("mmp-admin", "enroll", "token", "revoke", "--config", e.cfg, hash); !strings.Contains(out, "revoked") {
 		t.Fatalf("revoke: %s", out)
 	}
-	if code, body := h.raw(t, "POST", "enroll", newEnrollRequest(t, rev, "revoked"), ""); code != 403 || !strings.Contains(body, proto.ErrEnrollToken) {
+	if code, body := h.raw(t, "POST", "enroll", h.newEnrollRequest(t, rev, "revoked"), ""); code != 403 || !strings.Contains(body, proto.ErrEnrollToken) {
 		t.Fatalf("revoked token: %d %s", code, body)
 	}
 	// A server certificate from another CA than the pinned one: the agent never gets through, the token isn't used.
@@ -178,7 +199,7 @@ func enrollE2E(t *testing.T, h *enrollHarness) *enrolled {
 		t.Fatalf("an enrollment through an unpinned server:\n%s", out)
 	}
 	// A rejected device: its poll gets 410 E_ENROLL_REJECTED.
-	code, body := h.raw(t, "POST", "enroll", newEnrollRequest(t, h.token("--class", "lab"), "rejected-host"), "")
+	code, body := h.raw(t, "POST", "enroll", h.newEnrollRequest(t, h.token("--class", "lab"), "rejected-host"), "")
 	var er proto.EnrollResponse
 	if json.Unmarshal([]byte(body), &er); code != 202 || er.EnrollmentID == "" {
 		t.Fatalf("enroll: %d %s", code, body)

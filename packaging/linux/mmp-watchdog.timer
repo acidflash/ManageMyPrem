@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Repository: https://github.com/OldNGrumpy/ManageMyPrem
-# Every minute, from boot on: an update interrupted by a reboot is still covered (HLD 3.9).
+# Every minute, from boot on: an update interrupted by a reboot is still covered (HLD 3.9). N391: client.update
+# starts the timer when it arms an update; a watchdog run with nothing to do (no update, or one that is over) stops
+# it, so it runs once per boot otherwise.
 [Unit]
 Description=MMP update watchdog, every minute
 [Timer]

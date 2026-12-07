@@ -3,7 +3,7 @@
 <p>Signed in as {{.Data.User}} ({{.Data.Level}} level).</p>
 {{if .Data.Dropped}}<div class="note"><strong>Not active in this session:</strong>
 <ul class="list">{{range .Data.Dropped}}<li>{{.}}</li>{{end}}</ul>
-Approve, manage-users and manage-devices need a webauthn-level sign-in; this session has the other permissions of these roles only.</div>
+Approve, manage-users, manage-devices and author need a webauthn-level sign-in; this session has the other permissions of these roles only.</div>
 <p><a id="continue" class="button" href="{{.Data.Next}}" data-auto="0">Continue</a></p>
 {{else}}<p><a id="continue" class="button" href="{{.Data.Next}}" data-auto="1">Continue</a></p>{{end}}
 </div>{{end}}

@@ -1,9 +1,33 @@
-{{define "content"}}{{$v := .Data.V}}<h1>Rollout {{$v.Name}} <span class="state-{{$v.State}}">{{$v.State}}</span></h1>
-<div id="ro" hx-get="/rollouts/{{$v.ID}}" hx-trigger="every 15s" hx-select="#ro" hx-target="#ro" hx-swap="outerHTML"><pre>{{.Data.Text}}</pre></div>
-<div class="filters">
+{{define "content"}}{{$v := .Data.V}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/rollouts">Rollouts</a> › {{$v.Name}}</nav>
+<div id="ro" hx-get="/rollouts/{{$v.ID}}" hx-trigger="every 15s" hx-select="#ro" hx-target="#ro" hx-swap="outerHTML">
+<div class="titlebar"><h1>{{$v.Name}}</h1>{{template "pill" $v.State}}</div>
+<p class="sub">Rollout {{template "id" $v.ID}}</p>
+{{if $v.LastError}}<div class="error">{{$v.LastError}}</div>{{end}}
+<div class="cols"><section class="main">
+<h2>Rings</h2>
+<div class="scroll"><table><thead><tr><th>Ring</th><th>State</th><th>Devices</th><th>Passed</th><th>Bad</th><th>Pending</th><th>Stops above</th><th>Started</th><th>Wait ends</th></tr></thead><tbody>
+{{range $v.Rings}}<tr><td class="strong">ring {{.Ring}}{{if eq .Ring $v.CurrentRing}} <span class="sub">current</span>{{end}}</td><td>{{template "pill" .State}}</td><td>{{.Size}}{{if .Excluded}} <span class="sub">({{.Excluded}} excluded)</span>{{end}}</td><td>{{.Passed}}</td><td>{{.Bad}}</td><td>{{.Pending}}</td><td>{{.Threshold}} bad{{if .StopOverridden}} <span class="sub">overridden</span>{{end}}</td><td class="nowrap">{{ts .StartedAt}}</td><td class="nowrap">{{ts .WaitEndsAt}}</td></tr>{{end}}</tbody></table></div>
+<h2>Devices</h2>
+<div class="scroll"><table><thead><tr><th>Device</th><th>Ring</th><th>Result</th><th>Job</th><th>Restart job</th><th>Why</th></tr></thead><tbody>
+{{range $v.Devices}}<tr><td><a class="strong" href="/devices/{{.DeviceID}}">{{.Hostname}}</a></td><td>ring {{.Ring}}</td><td>{{template "pill" .Class}}{{if .Final}} <span class="sub">final</span>{{end}}</td>
+<td>{{if .JobID}}<a href="/jobs/{{.JobID}}">{{phrase .JobState}}</a>{{else}}–{{end}}</td>
+<td>{{if .RebootJobID}}<a href="/jobs/{{.RebootJobID}}">{{phrase .RebootJobState}}</a>{{else}}–{{end}}{{if .RebootNote}}<div class="sub">{{.RebootNote}}</div>{{end}}</td>
+<td>{{join .Reasons "; "}}{{if .Deadline}}<div class="sub">deadline {{ts .Deadline}}</div>{{end}}</td></tr>{{end}}</tbody></table></div>
+<details class="tech"><summary>The same as text (as mmp-admin rollout show)</summary><pre>{{.Data.Text}}</pre></details>
+</section>
+<aside class="aside"><h2>About this rollout</h2>
+<dl class="facts">
+<dt>Task</dt><dd>{{.Data.Task.Name}}<div class="sub"><span class="mono">{{.Data.Task.ID}} {{.Data.Task.Version}}</span> · risk: {{.Data.Task.Risk}}</div></dd>
+<dt>Parameters</dt><dd>{{range .Data.Params}}<div><span class="mono">{{.K}}</span> = {{.V}}</div>{{else}}<span class="muted">none</span>{{end}}</dd>
+<dt>Approval</dt><dd>{{if eq $v.Auth "batch"}}One approval per ring{{else if eq $v.Auth "standing"}}Standing approval: <a href="/standing/{{$v.StandingID}}">{{.Data.Standing}}</a>{{else}}None needed{{end}}</dd>
+<dt>Created by</dt><dd title="{{$v.CreatedBy}}">{{.Data.By}}</dd>
+</dl>
+</aside></div>
+</div>
+<div class="btnrow">
 {{range $a := (list "pause" "resume" "abort")}}<form method="post" action="/rollouts/{{$v.ID}}/{{$a}}" class="inline"{{if eq $a "abort"}} data-confirm="Abort this rollout? Its pending jobs are cancelled."{{end}}><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit"{{if eq $a "abort"}} class="danger"{{else}} class="quiet"{{end}}>{{$a}}</button></form> {{end}}
 </div>
-<h2>Reboot a device of this rollout</h2>
-<p class="muted">Creates the system.reboot job for a device whose reboot is outstanding (it needs its own approval, N233).</p>
+<h2>Restart a device of this rollout</h2>
+<p class="muted">Creates the system.reboot job for a device whose restart is outstanding (it needs its own approval, N233).</p>
 <form method="post" action="/rollouts/{{$v.ID}}/reboot" class="filters"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label>Device <select name="device">{{range $v.Devices}}<option value="{{.DeviceID}}">{{.Hostname}} (ring {{.Ring}})</option>{{end}}</select></label><button type="submit" class="quiet">Reboot job</button></form>{{end}}
+<label>Device <select name="device">{{range $v.Devices}}<option value="{{.DeviceID}}">{{.Hostname}} (ring {{.Ring}})</option>{{end}}</select></label><button type="submit" class="quiet">Create restart job</button></form>{{end}}

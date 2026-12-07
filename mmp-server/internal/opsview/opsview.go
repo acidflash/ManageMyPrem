@@ -291,6 +291,9 @@ type ScheduleRow struct {
 	LastJob       *JobRef `json:"last_job,omitempty"`
 	Problems      int     `json:"problems"`
 	ProblemText   string  `json:"problem_summary,omitempty"`
+	// TaskInactive: the schedule's task version isn't in the newest catalog (N385: a catalog replaced it and the
+	// schedule didn't move); it creates no jobs until it points at an active version.
+	TaskInactive bool `json:"task_inactive,omitempty"`
 }
 
 // ScheduleDetail is the show view.
@@ -379,6 +382,9 @@ func (v *Views) schedRow(ctx context.Context, s scheduler.Schedule) ScheduleRow 
 	var item, ver sql.NullString
 	v.DB.QueryRowContext(ctx, "SELECT item_id, version FROM catalog_items WHERE digest = ?", s.TaskDigest).Scan(&item, &ver)
 	r.Task = strings.TrimSpace(item.String + " " + ver.String)
+	var active int
+	v.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM catalog_active WHERE digest = ? AND generation = (SELECT MAX(generation) FROM catalog_active)", s.TaskDigest).Scan(&active)
+	r.TaskInactive = active == 0
 	if rr, err := scheduler.ParseRRule(s.RRule); err == nil {
 		r.When = rr.Describe() + " " + s.TZ
 		if loc, err := time.LoadLocation(s.TZ); err == nil {

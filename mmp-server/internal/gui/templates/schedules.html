@@ -1,8 +1,9 @@
 {{define "content"}}<h1>Schedules</h1>
 <p class="muted">Create and change schedules with <span class="mono">mmp-admin schedule put</span>.</p>
-<table><tr><th>Name</th><th>Task</th><th>Targets</th><th>When</th><th>Window</th><th>Standing approval</th><th>Next</th><th>Last job</th><th>Problems</th></tr>
-{{range .Data}}<tr><td><a href="/schedules/{{.ScheduleID}}">{{.Name}}</a>{{if not .Enabled}} (disabled){{end}}</td><td>{{.Task}}</td><td>{{.Targets}}</td><td>{{.When}}</td><td>{{.WindowID}}</td>
-<td>{{if .StandingID}}<a href="/standing/{{.StandingID}}" class="mono">{{short .StandingID}}</a> <span class="state-{{.StandingState}}">{{.StandingState}}</span>{{else}}-{{end}}</td><td>{{.Next}}</td>
-<td>{{with .LastJob}}<a href="/jobs/{{.JobID}}" class="mono">{{short .JobID}}</a> <span class="state-{{.State}}">{{.State}}</span>{{else}}-{{end}}</td>
-<td>{{.Problems}}{{if .ProblemText}}<br><span class="muted">{{.ProblemText}}</span>{{end}}</td></tr>
-{{else}}<tr><td colspan="9" class="muted">none</td></tr>{{end}}</table>{{end}}
+<div class="scroll"><table><thead><tr><th>Name</th><th>Task</th><th>Targets</th><th>When</th><th>Window</th><th>Standing approval</th><th>Next</th><th>Last job</th><th>Problems</th></tr></thead><tbody>
+{{range .Data}}<tr><td><a class="strong" href="/schedules/{{.ScheduleID}}">{{.Name}}</a>{{if not .Enabled}} <span class="pill tone-idle">Disabled</span>{{end}}</td><td>{{.TaskName}}<div class="sub mono">{{.Task}}</div>{{if .TaskInactive}}<span class="pill tone-bad" title="This task version isn't in the newest catalog: the schedule creates no jobs. Point it at an active version with mmp-admin schedule put.">Task not in the catalog</span>{{end}}</td><td>{{.Targets}}</td><td>{{.When}}</td><td>{{if .WindowID}}{{.WindowID}}{{else}}–{{end}}</td>
+<td>{{if .StandingID}}<a href="/standing/{{.StandingID}}">{{if .Standing}}{{.Standing}}{{else}}{{short .StandingID}}{{end}}</a><div class="sub">{{template "pill" .StandingState}}</div>{{else}}–{{end}}</td><td>{{.Next}}</td>
+<td>{{with .LastJob}}<a href="/jobs/{{.JobID}}">{{phrase .State}}</a><div class="sub">{{.Host}}</div>{{else}}–{{end}}</td>
+<td>{{.Problems}}{{if .ProblemText}}<div class="sub">{{.ProblemText}}</div>{{end}}</td></tr>
+{{else}}<tr><td colspan="9" class="muted">none</td></tr>{{end}}</tbody></table></div>
+<p class="muted">"When" and "Next" are in each schedule's own time zone. “Task not in the catalog”: a catalog replaced or removed the schedule's task version and the schedule didn't move with it; it creates no jobs until <span class="mono">mmp-admin schedule put</span> points it at an active version (the alert “schedule task inactive” says why).</p>{{end}}

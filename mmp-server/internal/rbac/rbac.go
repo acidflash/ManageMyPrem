@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"mmp/server/internal/audit"
 	"mmp/server/internal/db"
@@ -25,11 +26,15 @@ const (
 	ManageUsers = "manage-users" // users, roles, registration codes
 	// ManageDevices: enrollment tokens, approving and rejecting enrollments (LLD Server 5.1, slice 5).
 	ManageDevices = "manage-devices"
+	// Author: build TASK and CONFIG_ITEM drafts in the GUI, create their signing requests for mmp-sign and hand the
+	// signed files back (the builder, decided 1 Dec 2026). It signs nothing: what counts is the catalog signers'
+	// signatures, which the import verifies.
+	Author = "author"
 )
 
 // Default roles, created by EnsureDefaults.
 var Defaults = map[string][]string{
-	"admin":    {Approve, Run, ManageUsers, ManageDevices},
+	"admin":    {Approve, Run, ManageUsers, ManageDevices, Author},
 	"approver": {Approve},
 	"operator": {Run},
 }
@@ -55,16 +60,20 @@ func EnsureDefaults(ctx context.Context, d *sql.DB) error {
 // and role administration, approving): they need a WebAuthn-level session, so an account that can only reach the
 // totp level (an OIDC user of a provider whose required claims don't assert phishing-resistant MFA) can't hold a role
 // with any of them; this is enforced when roles are bound (LLD Server 8.1).
-var StepUpActions = []string{Approve, ManageUsers, ManageDevices}
+var StepUpActions = []string{Approve, ManageUsers, ManageDevices, Author}
 
 // ErrNeedsWebAuthn: the role holds a step-up action and the principal can only sign in at the totp level.
-var ErrNeedsWebAuthn = errors.New("rbac: the role holds approve, manage-users or manage-devices, which need WebAuthn-level sign-in; this account (or provider) signs in at the totp level")
+var ErrNeedsWebAuthn = errors.New("rbac: the role holds approve, manage-users, manage-devices or author, which need WebAuthn-level sign-in; this account (or provider) signs in at the totp level")
 
 // RoleNeedsStepUp reports whether the role holds a step-up action.
 func RoleNeedsStepUp(ctx context.Context, q db.Querier, role string) (bool, error) {
 	var n int
-	err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM role_permissions WHERE role_id = ? AND action IN (?, ?, ?)", role,
-		StepUpActions[0], StepUpActions[1], StepUpActions[2]).Scan(&n)
+	args := []any{role}
+	for _, a := range StepUpActions {
+		args = append(args, a)
+	}
+	err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM role_permissions WHERE role_id = ? AND action IN (?"+strings.Repeat(", ?", len(StepUpActions)-1)+")",
+		args...).Scan(&n)
 	return n > 0, err
 }
 
@@ -207,7 +216,7 @@ func Bindings(ctx context.Context, q db.Querier, userID string) ([]Binding, erro
 }
 
 // AllowedAt is Allowed for a request in a session signed in at level (webauthn or totp; N333): approve,
-// manage-users and manage-devices (StepUpActions) count only in a webauthn-level session, whatever the bindings
+// manage-users, manage-devices and author (StepUpActions) count only in a webauthn-level session, whatever the bindings
 // say. It is evaluated per request, so a binding added later (sync, mapping, admin) never raises a lower session.
 func AllowedAt(ctx context.Context, q db.Querier, level, userID, action, taskID string, devices []string) (bool, string, error) {
 	if level != "webauthn" && NeedsWebAuthn(action) {

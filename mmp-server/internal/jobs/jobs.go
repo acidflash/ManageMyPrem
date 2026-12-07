@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"mmp/common/authz"
 	"mmp/common/canon"
@@ -75,7 +77,29 @@ type Request struct {
 	StandingID string
 	// AfterJob makes the executor start this job only after that one finished on the device (N232).
 	AfterJob *payload.AfterJob
+	// Label is optional display text (at most MaxLabel characters, one line). It is stored next to the job and the
+	// batch and is in no signed object: the device and mmp-approve never see it.
+	Label string
 }
+
+// MaxLabel is the longest job or batch label, in characters.
+const MaxLabel = 120
+
+// CleanLabel trims a label and refuses one that is too long or holds control characters.
+func CleanLabel(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > MaxLabel {
+		return "", fmt.Errorf("jobs: a label has at most %d characters", MaxLabel)
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || r == 0x2028 || r == 0x2029 || unicode.Is(unicode.Cf, r) {
+			return "", errors.New("jobs: a label is one line of plain text")
+		}
+	}
+	return s, nil
+}
+
+func nullLabel(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
 
 // Creator creates jobs.
 type Creator struct {
@@ -242,17 +266,21 @@ func (c *Creator) insert(ctx context.Context, tx *sql.Tx, b *built, r Request, s
 	held := sql.NullString{String: b.heldFor, Valid: b.heldFor != ""}
 	sid := sql.NullString{String: b.job.Authorization.StandingID, Valid: b.job.Authorization.StandingID != ""}
 	_, err := tx.ExecContext(ctx, `INSERT INTO jobs (job_id, device_id, task_digest, params, mode, batch_id, standing_id, not_before, not_after,
-		timeout_s, state, digest, envelope, origin, origin_ref, created_by, created_at, outside_window, held_for_job)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(6), ?, ?)`,
+		timeout_s, state, digest, envelope, origin, origin_ref, created_by, created_at, outside_window, held_for_job, label)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(6), ?, ?, ?)`,
 		b.job.JobID, b.job.DeviceID, b.job.TaskDigest, string(params), b.mode, batch, sid, b.job.NotBefore, b.job.NotAfter, b.timeoutS,
-		state, b.digest, b.raw, r.Origin, r.OriginRef, r.CreatedBy, r.OutsideWindow, held)
+		state, b.digest, b.raw, r.Origin, r.OriginRef, r.CreatedBy, r.OutsideWindow, held, nullLabel(r.Label))
 	if err != nil {
 		return err
 	}
-	if err := audit.Append(ctx, tx, r.CreatedBy, "job.create", b.job.JobID, map[string]any{"device_id": b.job.DeviceID,
+	data := map[string]any{"device_id": b.job.DeviceID,
 		"task_digest": b.job.TaskDigest, "digest": b.digest, "state": state, "mode": b.mode, "risk": string(b.risk),
 		"batch_id": b.job.Authorization.BatchID, "standing_id": b.job.Authorization.StandingID, "outside_window": r.OutsideWindow,
-		"held_for_job": b.heldFor}); err != nil {
+		"held_for_job": b.heldFor}
+	if r.Label != "" {
+		data["label"] = r.Label // display text only, in no signed object
+	}
+	if err := audit.Append(ctx, tx, r.CreatedBy, "job.create", b.job.JobID, data); err != nil {
 		return err
 	}
 	if state == "ready" {
@@ -422,8 +450,8 @@ func (c *Creator) CreateBatchTx(ctx context.Context, tx *sql.Tx, r BatchRequest)
 	ph := sha256.Sum256(params)
 	out := &Batch{ID: batchID, Root: mb.Root, Count: len(bs), JobIDs: mb.Order, Devices: map[string]string{}, Then: map[string]string{}}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO batches (batch_id, task_digest, params_hash, count, root, state, requested_by,
-		outside_window, created_at) VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, NOW(6))`, batchID, r.TaskDigest,
-		ids.FormatDigest(ph[:]), len(bs), mb.Root, r.CreatedBy, r.OutsideWindow); err != nil {
+		outside_window, created_at, label) VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, NOW(6), ?)`, batchID, r.TaskDigest,
+		ids.FormatDigest(ph[:]), len(bs), mb.Root, r.CreatedBy, r.OutsideWindow, nullLabel(r.Label)); err != nil {
 		return nil, err
 	}
 	for i, b := range bs {
@@ -442,8 +470,11 @@ func (c *Creator) CreateBatchTx(ctx context.Context, tx *sql.Tx, r BatchRequest)
 			return nil, err
 		}
 	}
-	if err := audit.Append(ctx, tx, r.CreatedBy, "batch.create", batchID, map[string]any{"root": mb.Root, "count": len(bs),
-		"task_digest": r.TaskDigest, "origin_ref": r.OriginRef}); err != nil {
+	bdata := map[string]any{"root": mb.Root, "count": len(bs), "task_digest": r.TaskDigest, "origin_ref": r.OriginRef}
+	if r.Label != "" {
+		bdata["label"] = r.Label
+	}
+	if err := audit.Append(ctx, tx, r.CreatedBy, "batch.create", batchID, bdata); err != nil {
 		return nil, err
 	}
 	return out, nil

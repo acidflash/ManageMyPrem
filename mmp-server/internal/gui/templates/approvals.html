@@ -1,4 +1,31 @@
 {{define "content"}}<h1>Approvals</h1>
-<table><tr><th>Kind</th><th>ID</th><th>Jobs</th><th>Approvals</th><th>By</th><th>Description</th></tr>
-{{range .Data}}<tr><td>{{.Kind}}</td><td class="mono"><a href="/approvals/{{.ID}}">{{.ID}}</a></td><td>{{if .Jobs}}{{.Jobs}}{{else}}-{{end}}</td><td>{{.Approvals}}</td><td title="{{.CreatedBy}}">{{.By}}</td><td>{{.Description}}{{if .OutsideWindow}} <strong>OUTSIDE WINDOW</strong>{{end}}</td></tr>
-{{else}}<tr><td colspan="6" class="muted">no pending requests</td></tr>{{end}}</table>{{end}}
+<p class="muted">{{len .Data.Cards}} waiting. Each card says what will happen, where and when. A heading marked "not signed" is the requester's own label; What, Where and When come from the request itself, and the review page shows the verified text your key signs.</p>
+<div class="cardlist">
+{{range .Data.Cards}}<article class="req">
+<div class="head"><h2>{{if .Label}}{{.Label}}{{else}}{{.Title}}{{end}}</h2>{{if .Label}}<span class="unsigned">Label by {{.By}} · not signed</span>{{end}}
+<span class="pill tone-warn">{{.Approvals}} {{if eq .Kind "standing_approval"}}{{if eq .Approvals 1}}signature{{else}}signatures{{end}}{{else}}{{if eq .Approvals 1}}approval{{else}}approvals{{end}}{{end}} so far</span>
+<span class="right">{{.KindText}}{{if .Expires}} · {{if eq .Kind "standing_approval"}}valid until{{else}}expires{{end}} {{ts .Expires}}{{end}}</span></div>
+<div class="body">
+<dl class="facts">
+<dt>What</dt><dd><strong>{{.What}}</strong>{{if .TaskID}}<div class="sub"><span class="mono">{{.TaskID}}</span>{{if .Risk}} · risk: {{.Risk}}{{end}}</div>{{end}}</dd>
+{{if .Where}}<dt>Where</dt><dd>{{join .Where ", "}}{{if .More}} and {{.More}} more{{end}}{{if gt .Jobs 1}}<div class="sub">{{.Jobs}} jobs</div>{{end}}</dd>{{end}}
+{{if .Scope}}<dt>Where</dt><dd>{{.Scope}}</dd>{{end}}
+{{if .NotBefore}}<dt>When</dt><dd>{{if eq .Kind "standing_approval"}}from {{ts .NotBefore}}{{else}}no earlier than {{ts .NotBefore}}{{end}}</dd>{{end}}
+<dt>Why</dt><dd>{{if .PartOfHref}}<a href="{{.PartOfHref}}">{{.PartOf}}</a>{{if .PartOfSub}}, {{.PartOfSub}}{{end}}<div class="sub">{{end}}Requested by <span title="{{.CreatedBy}}">{{.By}}</span>{{if .Created}}, {{ts .Created}}{{end}}{{if .PartOfHref}}</div>{{end}}</dd>
+</dl>
+<div class="act">
+{{if .OutsideWindow}}<div class="warnbox"><strong>Check this:</strong> the request may start outside the maintenance windows.</div>{{end}}
+<div class="btnrow"><a class="button big" href="/approvals/{{.ID}}">Review and approve</a>{{if eq .Kind "job"}}<a class="chip" href="/jobs/{{.ID}}">See the job</a>{{end}}{{if eq .Kind "batch"}}<a class="chip" href="/batches/{{.ID}}">See the batch and its {{.Jobs}} jobs</a>{{end}}{{if eq .Kind "standing_approval"}}<a class="chip" href="/standing/{{.ID}}">See the standing approval</a>{{end}}</div>
+<div class="sub">Or on your workstation: <span class="mono">mmp-approve approve {{short .ID}}</span> <button type="button" class="copy" data-copy="mmp-approve approve {{.ID}}">Copy command</button></div>
+{{if or (eq .Kind "job") (eq .Kind "batch")}}<details class="cancel"><summary>Cancel this request instead</summary>
+{{if $.Data.NoCancel}}<p class="muted">{{$.Data.NoCancel}}</p>{{else}}<form method="post" action="/{{if eq .Kind "job"}}jobs{{else}}batches{{end}}/{{.ID}}/cancel" class="filters" data-confirm="{{if eq .Kind "job"}}Cancel this job?{{else}}Cancel every job of this batch?{{end}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="approvals">
+<label>Reason (audited) <input type="text" name="reason" maxlength="200"></label><button class="danger" type="submit">{{if eq .Kind "job"}}Cancel the job{{else}}Cancel all {{.Jobs}} jobs{{end}}</button></form>{{end}}</details>{{end}}
+</div>
+</div>
+</article>
+{{else}}<p class="muted">No pending requests.</p>{{end}}
+</div>
+<h2>Recently approved</h2>
+<div class="scroll"><table><thead><tr><th>Request</th><th>Where</th><th>Approved by</th><th>When</th><th>ID</th></tr></thead><tbody>
+{{range .Data.Recent}}<tr><td><a class="strong" href="{{.Href}}">{{.Title}}</a>{{if .Label}} <span class="unsigned">label · not signed</span>{{end}}<div class="sub">{{.KindText}}</div></td><td>{{.Where}}</td><td>{{.By}}</td><td class="nowrap">{{ts .At}}</td><td class="nowrap">{{template "id" .ID}}</td></tr>
+{{else}}<tr><td colspan="5" class="muted">none</td></tr>{{end}}</tbody></table></div>{{end}}

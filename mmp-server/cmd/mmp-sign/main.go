@@ -9,6 +9,7 @@
 //	mmp-sign key show FILE...
 //	mmp-sign review DRAFT
 //	mmp-sign sign --key file:PATH [--key file:PATH]... [--out ENVELOPE] [--yes] [--confirm-restore] [--confirm-keystore-missing] DRAFT
+//	mmp-sign review|sign ... REQUEST.mmpreq           (a signing request from the GUI builder: request.go)
 //	mmp-sign export-history --out FILE
 //	mmp-sign journal verify                         (N258: hash chain, envelopes, the key store copy of the head)
 //	mmp-sign key generate --yubikey [--slot 9c] [--serial N] [--label TEXT] [--policy-entry FILE] [--replace-slot]
@@ -60,6 +61,7 @@ import (
 	"mmp/server/internal/keyfile"
 	"mmp/server/internal/keyspec"
 	"mmp/server/internal/signjournal"
+	"mmp/server/internal/signreq"
 )
 
 type multi []string
@@ -254,6 +256,10 @@ func main() {
 			die(errors.New("review DRAFT"))
 		}
 		cfg := loadConfig(*home)
+		if raw, err := os.ReadFile(fs.Arg(0)); err == nil && signreq.IsRequest(raw) {
+			reviewRequest(cfg, raw)
+			return
+		}
 		c := check(fs.Arg(0), cfg)
 		fmt.Print(draft.Review(c))
 		if c.Revocation != nil {
@@ -425,13 +431,9 @@ func verifyJournal(j *signjournal.Journal, restore, ksMissing bool) string {
 	return confirmed
 }
 
-func sign(home, path string, keys []string, out string, yes, restore, ksMissing bool) {
-	cfg := loadConfig(home)
-	c := check(path, cfg)
-	if c.Draft.Ver < envelope.CurrentVer { // N362: only the digest form from mmp-sign 0.14 on
-		die(fmt.Errorf("refused: the draft is envelope ver %d (a signature over the whole object); mmp-sign %s signs only ver %d "+
-			"(the digest form, N362): export the draft again with mmp-admin 0.14 or later (default --ver 2)", c.Draft.Ver, version.Product, envelope.CurrentVer))
-	}
+// openSigners opens the key backends of --key. Every key must count for c's rule: a key that doesn't is refused
+// before its passphrase or PIN is asked for.
+func openSigners(keys []string, c *draft.Checked) []signer.Signer {
 	var signers []signer.Signer
 	for _, k := range keys {
 		sp, err := keyspec.Parse(k)
@@ -468,6 +470,21 @@ func sign(home, path string, keys []string, out string, yes, restore, ksMissing 
 		}
 		signers = append(signers, s)
 	}
+	return signers
+}
+
+func sign(home, path string, keys []string, out string, yes, restore, ksMissing bool) {
+	cfg := loadConfig(home)
+	if raw, err := os.ReadFile(path); err == nil && signreq.IsRequest(raw) {
+		signRequest(home, cfg, path, raw, keys, out, yes, restore, ksMissing)
+		return
+	}
+	c := check(path, cfg)
+	if c.Draft.Ver < envelope.CurrentVer { // N362: only the digest form from mmp-sign 0.14 on
+		die(fmt.Errorf("refused: the draft is envelope ver %d (a signature over the whole object); mmp-sign %s signs only ver %d "+
+			"(the digest form, N362): export the draft again with mmp-admin 0.14 or later (default --ver 2)", c.Draft.Ver, version.Product, envelope.CurrentVer))
+	}
+	signers := openSigners(keys, c)
 	j := journalOf(home, cfg, c.Draft.InstallationID)
 	fmt.Fprintf(os.Stderr, "journal head copy in the %s: %s\n", j.Keystore.Name(), j.State()) // N258
 	confirmed := verifyJournal(j, restore, ksMissing)
@@ -532,6 +549,11 @@ const helpText = `mmp-sign: offline signing of POLICY, BASELINE, TASK, CONFIG_IT
       review, then add signatures to the draft, journal the object and write the envelope for mmp-admin import;
       with M of N keys the draft goes from signer to signer. Unconfigured (no mmp-sign init), only the first
       POLICY of a new installation can be signed
+  mmp-sign review REQUEST.mmpreq
+  mmp-sign sign --key ... [--out SIGNED] [--yes] REQUEST.mmpreq
+      a signing request from the web GUI's builder: one file with the drafts of a round (a task, then the catalog
+      that lists it). Each draft gets its own review and its own "Type yes"; a no to the catalog leaves the task
+      signed but not offered to devices. Writes REQUEST.mmpsigned, the file to hand back in the GUI
   mmp-sign export-history --out FILE
       the revocation envelopes kept in this signer's journal (for mmp-admin import-history)
   mmp-sign journal verify
