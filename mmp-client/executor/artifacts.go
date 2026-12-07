@@ -126,26 +126,12 @@ func (x *Executor) ProvideArtifact(req *ipc.ProvideArtifactReq) (*ipc.ProvideArt
 	return &ipc.ProvideArtifactResp{Accepted: true}, nil
 }
 
-// copyLimited copies the agent's file. The path is the agent's: only a regular file is read, never a symlink, a FIFO
-// or a device. openAgentArtifact opens it without following links and without blocking on a FIFO (which would block
-// the IPC server: it handles one request at a time), and the opened file is checked again to be the one that was
-// checked.
 func copyLimited(src, dst string, max int64) error {
-	fi, err := os.Lstat(src)
-	if err != nil {
-		return err
-	}
-	if !fi.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file (%s)", src, fi.Mode().Type())
-	}
 	in, err := openAgentArtifact(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	if ofi, err := in.Stat(); err != nil || !ofi.Mode().IsRegular() || !os.SameFile(fi, ofi) {
-		return fmt.Errorf("%s changed while it was opened", src)
-	}
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
